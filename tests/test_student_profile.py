@@ -37,7 +37,9 @@ class StudentProfileTests(unittest.TestCase):
             "height_cm": 170,
             "weight_kg": 65.5,
             "date_of_birth": date_of_birth,
-            "mobile_number": "+447700900123",
+            "mobile_number": "07700 900123",
+            "mobile_country": "GB",
+            "mobile_country_code": "+44",
             "email": "Student@example.com",
             "notifications_opt_in": True,
         }
@@ -53,9 +55,12 @@ class StudentProfileTests(unittest.TestCase):
         )
         self.assertEqual(profile["email"], "student@example.com")
         self.assertEqual(profile["height_cm"], 170)
+        self.assertEqual(profile["mobile_number"], "07700900123")
+        self.assertEqual(profile["mobile_country"], "GB")
+        self.assertEqual(profile["mobile_country_code"], "+44")
         self.assertTrue(profile["notifications_opt_in"])
 
-    def test_profile_saves_with_existing_verification_columns(self):
+    def test_profile_migrates_existing_database_without_email_verification_column(self):
         with nutrition_app.get_connection(nutrition_app.LOGIN_DB_PATH) as connection:
             connection.execute("DROP TABLE student_profiles")
             connection.execute("""
@@ -68,16 +73,30 @@ class StudentProfileTests(unittest.TestCase):
                     email TEXT NOT NULL COLLATE NOCASE,
                     notifications_opt_in INTEGER NOT NULL DEFAULT 0,
                     mobile_verified INTEGER NOT NULL DEFAULT 0,
-                    email_verified INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
 
+        nutrition_app.init_database()
         profile = nutrition_app.save_student_profile(
             self.student["id"], self.profile_payload()
         )
         self.assertEqual(profile["email"], "student@example.com")
+        self.assertEqual(profile["mobile_country"], "GB")
+        self.assertEqual(profile["mobile_country_code"], "+44")
         self.assertNotIn("email_verified", profile)
+
+    def test_profile_saves_local_mobile_number_with_selected_country(self):
+        payload = self.profile_payload()
+        payload.update(
+            mobile_number="415 555 2671",
+            mobile_country="US",
+            mobile_country_code="+1",
+        )
+        profile = nutrition_app.save_student_profile(self.student["id"], payload)
+        self.assertEqual(profile["mobile_number"], "4155552671")
+        self.assertEqual(profile["mobile_country"], "US")
+        self.assertEqual(profile["mobile_country_code"], "+1")
 
     def test_profile_rejects_future_birth_date_and_invalid_contact_formats(self):
         payload = self.profile_payload()
@@ -85,12 +104,17 @@ class StudentProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "within the last 120 years"):
             nutrition_app.validate_student_profile(payload)
 
-        for invalid_mobile in ("07700900123", "00447700900123"):
+        for invalid_mobile in ("123", "1234567890123456", "07700-ABC"):
             payload = self.profile_payload()
             payload["mobile_number"] = invalid_mobile
             with self.subTest(mobile=invalid_mobile):
-                with self.assertRaisesRegex(ValueError, "country calling code"):
+                with self.assertRaisesRegex(ValueError, "local mobile number"):
                     nutrition_app.validate_student_profile(payload)
+
+        payload = self.profile_payload()
+        payload["mobile_country_code"] = "+1"
+        with self.assertRaisesRegex(ValueError, "Select your country"):
+            nutrition_app.validate_student_profile(payload)
 
         for invalid_email in (
             "student",

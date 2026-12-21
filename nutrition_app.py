@@ -29,7 +29,13 @@ EMAIL_PATTERN = re.compile(
     r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@"
     r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}\Z"
 )
-MOBILE_PATTERN = re.compile(r"\+[1-9][0-9]{7,14}\Z")
+MOBILE_NUMBER_PATTERN = re.compile(r"[0-9]{4,15}\Z")
+
+with (STATIC_DIR / "phone-countries.json").open(encoding="utf-8") as country_file:
+    PHONE_COUNTRIES = json.load(country_file)
+PHONE_COUNTRY_CHOICES = {
+    (country["countryCode"], country["dialCode"]) for country in PHONE_COUNTRIES
+}
 
 
 @contextmanager
@@ -98,12 +104,28 @@ def init_database():
                 weight_kg REAL NOT NULL,
                 date_of_birth TEXT NOT NULL,
                 mobile_number TEXT NOT NULL,
+                mobile_country TEXT NOT NULL DEFAULT '',
+                mobile_country_code TEXT NOT NULL DEFAULT '',
                 email TEXT NOT NULL COLLATE NOCASE,
                 notifications_opt_in INTEGER NOT NULL DEFAULT 0
                     CHECK (notifications_opt_in IN (0, 1)),
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        profile_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(student_profiles)")
+        }
+        if "mobile_country" not in profile_columns:
+            connection.execute("""
+                ALTER TABLE student_profiles
+                ADD COLUMN mobile_country TEXT NOT NULL DEFAULT ''
+            """)
+        if "mobile_country_code" not in profile_columns:
+            connection.execute("""
+                ALTER TABLE student_profiles
+                ADD COLUMN mobile_country_code TEXT NOT NULL DEFAULT ''
+            """)
+        connection.execute("DROP TABLE IF EXISTS email_verifications")
     with get_connection(CLUBS_DB_PATH) as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS clubs (
@@ -390,16 +412,17 @@ def validate_student_profile(payload):
 
     date_of_birth = payload.get("date_of_birth")
     age = calculate_age(date_of_birth)
+    mobile_country = payload.get("mobile_country")
+    mobile_country_code = payload.get("mobile_country_code")
+    if (mobile_country, mobile_country_code) not in PHONE_COUNTRY_CHOICES:
+        raise ValueError("Select your country or region.")
+
     mobile_number = payload.get("mobile_number")
     if not isinstance(mobile_number, str):
-        raise ValueError(
-            "Enter a mobile number with its country calling code, such as +447700900123."
-        )
-    mobile_number = re.sub(r"[\s()-]", "", mobile_number)
-    if not MOBILE_PATTERN.fullmatch(mobile_number):
-        raise ValueError(
-            "Enter a mobile number with its country calling code, such as +447700900123."
-        )
+        raise ValueError("Enter a valid local mobile number.")
+    mobile_number = re.sub(r"[\s().-]", "", mobile_number)
+    if not MOBILE_NUMBER_PATTERN.fullmatch(mobile_number):
+        raise ValueError("Enter a valid local mobile number using 4–15 digits.")
 
     email = payload.get("email")
     if not isinstance(email, str):
@@ -422,6 +445,8 @@ def validate_student_profile(payload):
         "date_of_birth": date_of_birth,
         "age": age,
         "mobile_number": mobile_number,
+        "mobile_country": mobile_country,
+        "mobile_country_code": mobile_country_code,
         "email": email,
         "notifications_opt_in": notifications_opt_in,
     }
@@ -431,8 +456,8 @@ def get_student_profile(user_id):
     with get_connection(LOGIN_DB_PATH) as connection:
         profile = connection.execute(
             """
-            SELECT height_cm, weight_kg, date_of_birth, mobile_number, email,
-                   notifications_opt_in
+            SELECT height_cm, weight_kg, date_of_birth, mobile_number,
+                   mobile_country, mobile_country_code, email, notifications_opt_in
             FROM student_profiles WHERE user_id = ?
             """,
             (user_id,),
@@ -453,14 +478,16 @@ def save_student_profile(user_id, payload):
         connection.execute(
             """
             INSERT INTO student_profiles (
-                user_id, height_cm, weight_kg, date_of_birth, mobile_number, email,
-                notifications_opt_in
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                user_id, height_cm, weight_kg, date_of_birth, mobile_number,
+                mobile_country, mobile_country_code, email, notifications_opt_in
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 height_cm = excluded.height_cm,
                 weight_kg = excluded.weight_kg,
                 date_of_birth = excluded.date_of_birth,
                 mobile_number = excluded.mobile_number,
+                mobile_country = excluded.mobile_country,
+                mobile_country_code = excluded.mobile_country_code,
                 email = excluded.email,
                 notifications_opt_in = excluded.notifications_opt_in,
                 updated_at = CURRENT_TIMESTAMP
@@ -471,6 +498,8 @@ def save_student_profile(user_id, payload):
                 profile["weight_kg"],
                 profile["date_of_birth"],
                 profile["mobile_number"],
+                profile["mobile_country"],
+                profile["mobile_country_code"],
                 profile["email"],
                 int(profile["notifications_opt_in"]),
             ),
@@ -680,6 +709,7 @@ class KarateClubHandler(BaseHTTPRequestHandler):
             ".html": "text/html; charset=utf-8",
             ".css": "text/css; charset=utf-8",
             ".js": "application/javascript; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
             ".svg": "image/svg+xml",
             ".webmanifest": "application/manifest+json; charset=utf-8",
         }

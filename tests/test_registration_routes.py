@@ -101,6 +101,10 @@ class RegistrationRouteTests(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(result["user"]["role"], "student")
 
+        status, page = self.request(student_client, "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-home-page', page)
+
         status, _ = self.request(
             student_client, "/api/instructor/club", {"name": "Unauthorized Club"}
         )
@@ -143,7 +147,7 @@ class RegistrationRouteTests(unittest.TestCase):
         )
         self.assertEqual(status, 403)
 
-    def test_student_profile_formats_are_checked_without_contact_verification(self):
+    def test_student_profile_checks_email_format_and_accepts_local_phone(self):
         student_client = self.client()
         self.request(
             student_client,
@@ -158,7 +162,9 @@ class RegistrationRouteTests(unittest.TestCase):
             "height_cm": 170,
             "weight_kg": 65,
             "date_of_birth": birth_date,
-            "mobile_number": "+447700900123",
+            "mobile_number": "07700 900123",
+            "mobile_country": "GB",
+            "mobile_country_code": "+44",
             "email": "profile@example.com",
             "notifications_opt_in": False,
         }
@@ -166,7 +172,11 @@ class RegistrationRouteTests(unittest.TestCase):
             student_client, "/api/student/profile", payload
         )
         self.assertEqual(status, 200)
+        self.assertEqual(result["profile"]["mobile_number"], "07700900123")
+        self.assertEqual(result["profile"]["mobile_country"], "GB")
+        self.assertEqual(result["profile"]["mobile_country_code"], "+44")
         self.assertNotIn("email_verified", result["profile"])
+        self.assertNotIn("verification_sent", result)
         self.assertNotIn("mobile_verified", result["profile"])
 
         invalid_email = {**payload, "email": "not-an-email"}
@@ -174,7 +184,7 @@ class RegistrationRouteTests(unittest.TestCase):
             student_client, "/api/student/profile", invalid_email
         )
         self.assertEqual(status, 400)
-        invalid_mobile = {**payload, "mobile_number": "07700900123"}
+        invalid_mobile = {**payload, "mobile_number": "123"}
         status, _ = self.request(
             student_client, "/api/student/profile", invalid_mobile
         )
@@ -186,7 +196,19 @@ class RegistrationRouteTests(unittest.TestCase):
 
         status, _ = self.request(
             student_client,
-            "/api/student/verify",
-            {"channel": "mobile", "code": "123456"},
+            "/api/student/verify-email",
+            {"token": "not-a-token"},
         )
         self.assertEqual(status, 404)
+
+    def test_authentication_forms_redirect_to_home_page(self):
+        for path in (
+            "/student/register",
+            "/instructor/register",
+            "/student/login",
+            "/instructor/login",
+        ):
+            with self.subTest(path=path):
+                status, page = self.request(self.client(), path)
+                self.assertEqual(status, 200)
+                self.assertIn(b'data-redirect="/"', page)

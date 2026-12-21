@@ -17,11 +17,12 @@
       <span class="brand-mark" aria-hidden="true">道</span>
       <div><p class="eyebrow">KARATE CLUB</p><p class="brand-subtitle">A place to learn and grow</p></div>
     </header>
-    <section class="auth-card home-card">
+    <section class="auth-card home-card" data-home-page>
       <p class="section-kicker">WELCOME</p>
       <h1>Train with purpose.</h1>
-      <p class="intro">Choose your portal to continue.</p>
-      <nav class="portal-options" aria-label="Choose a portal">
+      <p class="intro" data-home-intro>Choose your portal to continue.</p>
+      <p class="form-message" data-home-status role="status" aria-live="polite"></p>
+      <nav class="portal-options" data-home-portals aria-label="Choose a portal">
         <a class="portal-option" href="/student/login">
           <span class="section-kicker">STUDENT PORTAL</span>
           <strong>Student sign in</strong>
@@ -33,6 +34,13 @@
           <span class="portal-action">Sign in or create an instructor account <span aria-hidden="true">→</span></span>
         </a>
       </nav>
+      <section class="portal-options" data-home-account hidden>
+        <p class="profile-detail">Signed in as <strong data-home-username></strong>.</p>
+        <a class="portal-option" data-home-dashboard href="/">
+          <strong>Continue to your portal</strong>
+          <span class="portal-action">Open your dashboard <span aria-hidden="true">→</span></span>
+        </a>
+      </section>
     </section>
     <footer>Train with patience. Progress with purpose.</footer>
   </main>

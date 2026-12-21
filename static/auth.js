@@ -1,10 +1,76 @@
 const authForm = document.querySelector('[data-auth-form]');
 
+let phoneCountries = [];
+
 async function apiRequest(url, options = {}) {
   const response = await fetch(url, options);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'The request could not be completed.');
   return data;
+}
+
+async function populatePhoneCountries(select) {
+  const response = await fetch('/static/phone-countries.json');
+  if (!response.ok) throw new Error('Could not load the country list.');
+  phoneCountries = await response.json();
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Select your country or region';
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  select.replaceChildren(placeholder);
+
+  for (const country of phoneCountries) {
+    const option = document.createElement('option');
+    option.value = `${country.countryCode}|${country.dialCode}`;
+    option.textContent = `${country.name} (${country.dialCode})`;
+    select.append(option);
+  }
+}
+
+function getStoredPhone(profile) {
+  let countryCode = profile.mobile_country;
+  let dialCode = profile.mobile_country_code;
+  let number = profile.mobile_number;
+
+  if (number.startsWith('+')) {
+    const match = phoneCountries
+      .filter((country) => number.startsWith(country.dialCode))
+      .sort((left, right) => right.dialCode.length - left.dialCode.length)[0];
+    if (match) {
+      countryCode = match.countryCode;
+      dialCode = match.dialCode;
+      number = number.slice(match.dialCode.length);
+    }
+  }
+
+  return { countryCode, dialCode, number };
+}
+
+const homePage = document.querySelector('[data-home-page]');
+
+if (homePage) {
+  fetch('/api/me')
+    .then(async (response) => {
+      if (response.status === 401) return;
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load your account.');
+      const user = data.user;
+      const dashboardLink = homePage.querySelector('[data-home-dashboard]');
+      homePage.querySelector('[data-home-username]').textContent = user.username;
+      dashboardLink.href =
+        user.role === 'instructor' ? '/instructor/dashboard' : '/student/dashboard';
+      dashboardLink.textContent =
+        user.role === 'instructor' ? 'Continue to instructor portal' : 'Continue to student portal';
+      homePage.querySelector('[data-home-intro]').textContent =
+        'You are signed in. Continue to your portal.';
+      homePage.querySelector('[data-home-portals]').hidden = true;
+      homePage.querySelector('[data-home-account]').hidden = false;
+    })
+    .catch((error) => {
+      homePage.querySelector('[data-home-status]').textContent =
+        error.message || 'Could not load your account.';
+    });
 }
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
@@ -143,7 +209,7 @@ function renderStudentProfile(profile, summary) {
     `Height: ${profile.height_cm} cm`,
     `Weight: ${profile.weight_kg} kg`,
     `Email: ${profile.email}`,
-    `Mobile: ${profile.mobile_number}`,
+    `Mobile: ${profile.mobile_country_code} ${profile.mobile_number}`,
   ];
   for (const detail of details) {
     const paragraph = document.createElement('p');
@@ -163,8 +229,18 @@ async function loadStudentProfile() {
     const data = await apiRequest('/api/student/profile');
     const profile = data.profile;
     if (profileForm) {
-      for (const field of ['height_cm', 'weight_kg', 'date_of_birth', 'mobile_number', 'email']) {
+      for (const field of ['height_cm', 'weight_kg', 'date_of_birth', 'email']) {
         profileForm.elements.namedItem(field).value = profile ? profile[field] : '';
+      }
+      const countrySelect = profileForm.elements.namedItem('mobile_country');
+      const phoneInput = profileForm.elements.namedItem('mobile_number');
+      if (profile) {
+        const phone = getStoredPhone(profile);
+        countrySelect.value = `${phone.countryCode}|${phone.dialCode}`;
+        phoneInput.value = phone.number;
+      } else {
+        countrySelect.value = '';
+        phoneInput.value = '';
       }
       const ageMessage = profileForm.querySelector('[data-profile-age]');
       ageMessage.textContent = profile ? `Your age: ${profile.age}` : '';
@@ -195,6 +271,7 @@ if (profilePage) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Please sign in.');
       configureRoleSwitch(profilePage, data.user);
+      await populatePhoneCountries(profileForm.elements.namedItem('mobile_country'));
       await loadStudentProfile();
     })
     .catch(() => window.location.assign(loginPath));
@@ -204,10 +281,19 @@ if (profilePage) {
     const submitButton = profileForm.querySelector('button[type="submit"]');
     const formData = new FormData(profileForm);
     const payload = Object.fromEntries(formData.entries());
+    const selectedCountry = phoneCountries.find(
+      (country) =>
+        `${country.countryCode}|${country.dialCode}` === payload.mobile_country,
+    );
+    if (selectedCountry) {
+      payload.mobile_country = selectedCountry.countryCode;
+      payload.mobile_country_code = selectedCountry.dialCode;
+    }
     payload.notifications_opt_in = formData.has('notifications_opt_in');
     profileMessage.textContent = 'Saving your profile...';
     submitButton.disabled = true;
     try {
+      if (!selectedCountry) throw new Error('Select your country or region.');
       await apiRequest('/api/student/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
