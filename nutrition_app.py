@@ -1,4 +1,5 @@
 import argparse
+import csv
 from contextlib import contextmanager
 from datetime import date
 import getpass
@@ -20,6 +21,8 @@ ROOT = Path(__file__).parent
 LOGIN_DB_PATH = ROOT / "login.db"
 CLUBS_DB_PATH = ROOT / "clubs.db"
 STATIC_DIR = ROOT / "static"
+KATA_DATA_PATH = STATIC_DIR / "data" / "jka_shotokan_katas_complete.csv"
+TECHNIQUE_DATA_PATH = STATIC_DIR / "data" / "jka_all_techniques.csv"
 SESSION_COOKIE = "karate_session"
 SESSION_LIFETIME = 7 * 24 * 60 * 60
 MAX_REQUEST_BYTES = 16_384
@@ -47,6 +50,37 @@ def get_connection(database_path):
             yield connection
     finally:
         connection.close()
+
+
+def load_kata_library():
+    katas_by_name = {}
+    with KATA_DATA_PATH.open(encoding="utf-8-sig", newline="") as kata_file:
+        for move in csv.DictReader(kata_file):
+            kata_name = move["Kata_Name"]
+            if kata_name not in katas_by_name:
+                katas_by_name[kata_name] = {
+                    "name": kata_name,
+                    "kanji": move["Japanese_Kanji"],
+                    "meaning": move["Meaning"],
+                    "tier": move["JKA_Tier"],
+                    "total_moves": move["Total_Moves"],
+                    "embusen": move["Embusen_Pattern"],
+                    "moves": [],
+                }
+            katas_by_name[kata_name]["moves"].append(move)
+    return list(katas_by_name.values())
+
+
+def load_technique_library():
+    categories = {}
+    with TECHNIQUE_DATA_PATH.open(encoding="utf-8-sig", newline="") as technique_file:
+        for technique in csv.DictReader(technique_file):
+            category = technique["Category"]
+            categories.setdefault(category, []).append(technique)
+    return [
+        {"name": category, "techniques": techniques}
+        for category, techniques in categories.items()
+    ]
 
 
 def init_database():
@@ -680,6 +714,7 @@ class KarateClubHandler(BaseHTTPRequestHandler):
             "/club": ("home.html", "authenticated"),
             "/training": ("home.html", "authenticated"),
             "/kata": ("home.html", "authenticated"),
+            "/techniques": ("home.html", "authenticated"),
             "/kumite": ("home.html", "authenticated"),
             "/feedback": ("home.html", "authenticated"),
             "/training-plan": ("home.html", "authenticated"),
@@ -730,6 +765,19 @@ class KarateClubHandler(BaseHTTPRequestHandler):
                     self.send_redirect("/student/login")
                     return
             self.serve_static(filename)
+            return
+        if path in ("/api/katas", "/api/techniques"):
+            if self.request_user() is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                if path == "/api/katas":
+                    self.send_json(200, {"katas": load_kata_library()})
+                else:
+                    self.send_json(200, {"categories": load_technique_library()})
+            except (OSError, csv.Error, UnicodeDecodeError, KeyError) as error:
+                self.log_error("Could not load karate reference data: %s", error)
+                self.send_json(500, {"error": "Could not load the karate reference library."})
             return
         if path == "/api/me":
             user = self.request_user()

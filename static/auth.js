@@ -70,6 +70,7 @@ if (homePage) {
     '/club': ['club', 'COMMUNITY', 'Your club'],
     '/training': ['training', 'TRAINING', 'Training'],
     '/kata': ['kata', 'TECHNIQUE', 'Kata'],
+    '/techniques': ['techniques', 'TECHNIQUE', 'Techniques'],
     '/kumite': ['kumite', 'SPARRING', 'Kumite'],
     '/feedback': ['feedback', 'COACH REVIEW', 'Personal feedback'],
     '/training-plan': ['training-plan', 'PROGRAMME', 'Training plan'],
@@ -91,6 +92,8 @@ if (homePage) {
   } else {
     homePage.querySelector('[data-page-title]').textContent = pageTitle;
   }
+  if (pageName === 'kata') loadKataLibrary(homePage);
+  if (pageName === 'techniques') loadTechniqueLibrary(homePage);
 
   fetch('/api/me')
     .then(async (response) => {
@@ -112,7 +115,8 @@ if (homePage) {
         user.role === 'instructor' ? 'Instructor view' : 'Student view';
       homePage.querySelector('[data-sidebar-auth]').href =
         user.role === 'instructor' ? '/instructor/dashboard' : '/student/dashboard';
-      homePage.querySelector('[data-home-name]').textContent = user.username;
+      const homeName = homePage.querySelector('[data-home-name]');
+      if (homeName) homeName.textContent = user.username;
       homePage.querySelector('[data-sign-out-app]').hidden = false;
       if (pageName === 'club') await loadAppClub(homePage, user);
     })
@@ -248,6 +252,153 @@ async function loadAppClub(homePage, user) {
     }
   } catch (error) {
     message.textContent = error.message || 'Could not load club information.';
+  }
+}
+
+function addLibraryText(parent, tagName, className, value) {
+  const element = document.createElement(tagName);
+  element.className = className;
+  element.textContent = value || '—';
+  parent.append(element);
+  return element;
+}
+
+function addKataMoveRow(body, move) {
+  const row = body.insertRow();
+  const values = [
+    move.Move_Number,
+    move.Executing_Side,
+    move.Stance_Japanese,
+    move.Technique_English,
+    move.Target_Level,
+    move.Kiai,
+    move.Direction_Turn_Visual,
+    move.Stance_Footwork_Visual,
+  ];
+  values.forEach((value, index) => {
+    const cell = row.insertCell();
+    if (index === 0) {
+      cell.className = 'move-number-cell';
+      cell.textContent = value || '—';
+    } else if (index === 3) {
+      const english = document.createElement('span');
+      english.className = 'move-technique-english';
+      english.textContent = value || '—';
+      const japanese = document.createElement('small');
+      japanese.textContent = move.Technique_Japanese || '—';
+      cell.append(english, japanese);
+    } else {
+      cell.textContent = value || '—';
+    }
+  });
+}
+
+async function loadKataLibrary(homePage) {
+  const container = homePage.querySelector('[data-kata-list]');
+  try {
+    const data = await apiRequest('/api/katas');
+    container.replaceChildren();
+    for (const kata of data.katas) {
+      const accordion = document.createElement('details');
+      accordion.className = 'library-accordion kata-accordion';
+      const summary = document.createElement('summary');
+      summary.className = 'library-summary';
+      const heading = document.createElement('span');
+      heading.className = 'accordion-heading';
+      addLibraryText(heading, 'span', 'accordion-title', kata.name);
+      addLibraryText(heading, 'span', 'accordion-kanji', kata.kanji);
+      const count = document.createElement('span');
+      count.className = 'accordion-count';
+      count.textContent = `${kata.moves.length} moves`;
+      summary.append(heading, count);
+      addLibraryText(
+        summary,
+        'span',
+        'accordion-subtitle',
+        `${kata.meaning} · ${kata.tier} · ${kata.embusen}`,
+      );
+
+      const body = document.createElement('div');
+      body.className = 'accordion-body';
+      const scroll = document.createElement('div');
+      scroll.className = 'kata-table-scroll';
+      const table = document.createElement('table');
+      table.className = 'kata-move-table';
+      const tableHead = table.createTHead();
+      const headerRow = tableHead.insertRow();
+      [
+        'Move',
+        'Side',
+        'Stance',
+        'Technique',
+        'Target',
+        'Kiai',
+        'Direction / turn',
+        'Footwork',
+      ].forEach((label) => {
+        const header = document.createElement('th');
+        header.scope = 'col';
+        header.textContent = label;
+        headerRow.append(header);
+      });
+      const tableBody = table.createTBody();
+      for (const move of kata.moves) addKataMoveRow(tableBody, move);
+      scroll.append(table);
+      body.append(scroll);
+      accordion.append(summary, body);
+      container.append(accordion);
+    }
+  } catch (error) {
+    container.replaceChildren();
+    addLibraryText(container, 'p', 'empty-state', error.message || 'Could not load the kata library.');
+    homePage.querySelector('[data-home-status]').textContent = 'Could not load the kata library.';
+  }
+}
+
+function addTechniqueCard(container, technique) {
+  const card = document.createElement('article');
+  card.className = 'technique-card';
+  const heading = document.createElement('div');
+  heading.className = 'technique-card-heading';
+  addLibraryText(heading, 'h3', 'technique-name', technique.Technique_English);
+  addLibraryText(heading, 'span', 'technique-japanese', technique.Technique_Japanese);
+  card.append(heading);
+  addLibraryText(card, 'p', 'technique-kanji', technique.Japanese_Kanji);
+  addLibraryText(card, 'p', 'technique-target', technique.Target_or_Weight_Distribution);
+  addLibraryText(card, 'p', 'technique-mechanics', technique.Execution_Mechanics);
+  const usage = document.createElement('p');
+  usage.className = 'technique-usage';
+  addLibraryText(usage, 'strong', 'technique-field-label', 'Syllabus use');
+  addLibraryText(usage, 'span', 'technique-usage-text', technique.Primary_Usage_in_Syllabus);
+  card.append(usage);
+  container.append(card);
+}
+
+async function loadTechniqueLibrary(homePage) {
+  const container = homePage.querySelector('[data-technique-list]');
+  try {
+    const data = await apiRequest('/api/techniques');
+    container.replaceChildren();
+    for (const category of data.categories) {
+      const accordion = document.createElement('details');
+      accordion.className = 'library-accordion technique-category';
+      const summary = document.createElement('summary');
+      summary.className = 'library-summary';
+      addLibraryText(summary, 'span', 'accordion-title', category.name);
+      const count = document.createElement('span');
+      count.className = 'accordion-count';
+      count.textContent = `${category.techniques.length} techniques`;
+      summary.append(count);
+      const cards = document.createElement('div');
+      cards.className = 'technique-card-grid accordion-body';
+      for (const technique of category.techniques) addTechniqueCard(cards, technique);
+      accordion.append(summary, cards);
+      container.append(accordion);
+    }
+  } catch (error) {
+    container.replaceChildren();
+    addLibraryText(container, 'p', 'empty-state', error.message || 'Could not load the technique library.');
+    homePage.querySelector('[data-home-status]').textContent = 'Could not load the technique library.';
   }
 }
 

@@ -37,6 +37,12 @@ The first run creates two local databases, both ignored by Git:
 - New students enter their height (cm), weight (kg), date of birth, country/region, local mobile number, email, and notification preference. The country selector supplies the calling code; phone ownership is not verified. Email addresses are checked for a valid format, but no confirmation email is sent. Successful sign-in and signup return to the home page. The notification choice is saved, but delivery of future club announcements is not implemented yet.
 - The profile form uses the country and calling-code data in `static/phone-countries.json`.
 
+## Karate reference libraries
+
+- The Kata page lists each kata in a collapsible section with its move sequence and JKA movement details.
+- The Techniques page groups the supplied techniques into collapsible categories.
+- The source datasets are kept in `static/data/`; the app serves their structured contents through authenticated `/api/katas` and `/api/techniques` endpoints.
+
 This app binds to the computer's selected local network interface and is intended for local development, not public internet deployment.
 
 ## Tests

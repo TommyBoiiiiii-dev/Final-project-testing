@@ -222,6 +222,7 @@ class RegistrationRouteTests(unittest.TestCase):
             "/club",
             "/training",
             "/kata",
+            "/techniques",
             "/kumite",
             "/feedback",
             "/training-plan",
@@ -245,3 +246,34 @@ class RegistrationRouteTests(unittest.TestCase):
                 status, page = self.request(student_client, path)
                 self.assertEqual(status, 200)
                 self.assertIn(b'data-app-shell', page)
+
+    def test_kata_and_technique_reference_routes_require_auth_and_serve_full_data(self):
+        guest_client = self.client()
+        for path in ("/api/katas", "/api/techniques"):
+            with self.subTest(guest_path=path):
+                status, result = self.request(guest_client, path)
+                self.assertEqual(status, 401)
+                self.assertEqual(result["error"], "Please sign in.")
+
+        student_client = self.client()
+        status, _ = self.request(
+            student_client,
+            "/api/students",
+            {"username": "library student", "password": "student-password-123"},
+        )
+        self.assertEqual(status, 201)
+
+        status, result = self.request(student_client, "/api/katas")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result["katas"]), 26)
+        self.assertEqual(sum(len(kata["moves"]) for kata in result["katas"]), 956)
+        self.assertEqual(result["katas"][0]["name"], "Heian Shodan")
+        self.assertEqual(result["katas"][-1]["name"], "Gojushiho Dai")
+
+        status, result = self.request(student_client, "/api/techniques")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result["categories"]), 6)
+        self.assertEqual(
+            sum(len(category["techniques"]) for category in result["categories"]),
+            91,
+        )

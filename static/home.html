@@ -26,6 +26,7 @@
         <a href="/club" data-nav-page="club"><span aria-hidden="true">◎</span> Club</a>
         <a href="/training" data-nav-page="training"><span aria-hidden="true">◫</span> Training</a>
         <a href="/kata" data-nav-page="kata"><span aria-hidden="true">◇</span> Kata</a>
+        <a href="/techniques" data-nav-page="techniques"><span aria-hidden="true">✦</span> Techniques</a>
         <a href="/kumite" data-nav-page="kumite"><span aria-hidden="true">⚔</span> Kumite</a>
         <a href="/feedback" data-nav-page="feedback"><span aria-hidden="true">◉</span> Personal feedback</a>
         <a href="/training-plan" data-nav-page="training-plan"><span aria-hidden="true">□</span> Training plan</a>
@@ -95,7 +96,12 @@
         </div>
       </section>
       <section class="app-page" data-app-page="kata" hidden>
-        <div class="content-panel"><p class="section-kicker">TECHNIQUE</p><h2>Kata library</h2><p>Track the katas you practice and record your next grading target.</p></div>
+        <div class="content-panel library-intro"><p class="section-kicker">JKA REFERENCE</p><h2>Kata library</h2><p>Open a kata to review its complete move sequence, stance, direction, timing, and footwork.</p></div>
+        <div class="kata-list" data-kata-list aria-live="polite"><p class="empty-state">Loading the kata library...</p></div>
+      </section>
+      <section class="app-page" data-app-page="techniques" hidden>
+        <div class="content-panel library-intro"><p class="section-kicker">JKA REFERENCE</p><h2>Technique library</h2><p>Browse stances, strikes, blocks, kicks, and movement. Open a category for its technique details.</p></div>
+        <div class="technique-list" data-technique-list aria-live="polite"><p class="empty-state">Loading the technique library...</p></div>
       </section>
       <section class="app-page" data-app-page="kumite" hidden>
         <div class="content-panel"><p class="section-kicker">SPARRING</p><h2>Kumite</h2><p>Review rounds, opponents, tactics, and sparring progress.</p></div>
@@ -115,6 +121,8 @@
     <nav class="app-taskbar" aria-label="Mobile main navigation">
       <a href="/" data-nav-page="home"><span aria-hidden="true">⌂</span><small>Home</small></a>
       <a href="/training" data-nav-page="training"><span aria-hidden="true">◫</span><small>Train</small></a>
+      <a href="/kata" data-nav-page="kata"><span aria-hidden="true">◇</span><small>Kata</small></a>
+      <a href="/techniques" data-nav-page="techniques"><span aria-hidden="true">✦</span><small>Tech</small></a>
       <a href="/club" data-nav-page="club"><span aria-hidden="true">◎</span><small>Club</small></a>
       <a href="/nutrition" data-nav-page="nutrition"><span aria-hidden="true">◒</span><small>Nutrition</small></a>
     </nav>
