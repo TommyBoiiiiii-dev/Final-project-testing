@@ -2,6 +2,21 @@ const authForm = document.querySelector('[data-auth-form]');
 
 let phoneCountries = [];
 
+const registrationSignOut = document.querySelector('[data-registration-sign-out]');
+
+if (registrationSignOut) {
+  registrationSignOut.addEventListener('click', async () => {
+    registrationSignOut.disabled = true;
+    try {
+      await apiRequest('/api/logout', { method: 'POST' });
+      window.location.assign(registrationSignOut.dataset.loginPath);
+    } catch (error) {
+      registrationSignOut.disabled = false;
+      window.alert(error.message || 'The server could not be reached.');
+    }
+  });
+}
+
 async function apiRequest(url, options = {}) {
   const response = await fetch(url, options);
   const data = await response.json();

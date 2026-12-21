@@ -38,6 +38,8 @@ button { min-height: 48px; border: 0; background: var(--teal); color: white; pad
 button:hover { background: var(--ink); }
 button:disabled { cursor: wait; opacity: .7; }
 button span { float: right; color: var(--lime); font-size: 1.15rem; }
+.sign-out-button { width: 100%; margin-top: 14px; border: 1px solid var(--line); background: transparent; color: var(--teal); }
+.sign-out-button:hover { border-color: var(--ink); background: #f4f7ef; color: var(--ink); }
 .form-message { min-height: 1.2em; margin: -5px 0 -7px; color: #a13d26; font: .82rem 'Trebuchet MS', sans-serif; }
 .auth-links, .alternate-link, .auth-note { color: var(--muted); font-size: .88rem; line-height: 1.5; }
 .auth-links { margin: 22px 0 0; }
