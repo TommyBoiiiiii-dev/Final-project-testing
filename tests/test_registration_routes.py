@@ -1,0 +1,192 @@
+import http.cookiejar
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from datetime import date
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+import nutrition_app
+
+
+class QuietKarateClubHandler(nutrition_app.KarateClubHandler):
+    def log_message(self, format_string, *args):
+        pass
+
+
+class RegistrationRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        temp_path = Path(self.temp_dir.name)
+        self.database_patches = [
+            patch.object(nutrition_app, "LOGIN_DB_PATH", temp_path / "login.db"),
+            patch.object(nutrition_app, "CLUBS_DB_PATH", temp_path / "clubs.db"),
+            patch.object(nutrition_app, "LEGACY_DB_PATH", temp_path / "legacy.db"),
+        ]
+        for database_patch in self.database_patches:
+            database_patch.start()
+        nutrition_app.init_database()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), QuietKarateClubHandler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        for database_patch in reversed(self.database_patches):
+            database_patch.stop()
+        self.temp_dir.cleanup()
+
+    def client(self):
+        cookies = http.cookiejar.CookieJar()
+        return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
+
+    def request(self, client, path, payload=None):
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        headers = {} if body is None else {"Content-Type": "application/json"}
+        request = urllib.request.Request(
+            self.base_url + path, data=body, headers=headers
+        )
+        try:
+            response = client.open(request)
+        except urllib.error.HTTPError as error:
+            response = error
+        raw_body = response.read()
+        if response.headers.get_content_type() == "application/json":
+            raw_body = json.loads(raw_body)
+        return response.code, raw_body
+
+    def test_instructor_can_sign_up_and_create_a_club(self):
+        status, page = self.request(self.client(), "/instructor/register")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-endpoint="/api/instructors"', page)
+
+        instructor_client = self.client()
+        status, result = self.request(
+            instructor_client,
+            "/api/instructors",
+            {
+                "username": "new instructor",
+                "password": "instructor-password-123",
+                "role": "student",
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(result["user"]["role"], "instructor")
+        instructor_id = result["user"]["id"]
+
+        status, result = self.request(
+            instructor_client, "/api/instructor/club", {"name": "New Dojo"}
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(result["club"]["instructor_id"], instructor_id)
+
+    def test_student_signup_cannot_select_instructor_role_or_create_a_club(self):
+        student_client = self.client()
+        status, result = self.request(
+            student_client,
+            "/api/students",
+            {
+                "username": "new student",
+                "password": "student-password-123",
+                "role": "instructor",
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(result["user"]["role"], "student")
+
+        status, _ = self.request(
+            student_client, "/api/instructor/club", {"name": "Unauthorized Club"}
+        )
+        self.assertEqual(status, 403)
+
+    def test_dual_role_instructor_can_switch_to_student_view(self):
+        instructor_client = self.client()
+        status, result = self.request(
+            instructor_client,
+            "/api/instructors",
+            {
+                "username": "student instructor",
+                "password": "instructor-password-123",
+                "also_student": True,
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(result["user"]["role"], "instructor")
+        self.assertCountEqual(result["user"]["roles"], ["instructor", "student"])
+
+        status, result = self.request(
+            instructor_client, "/api/switch-role", {"role": "student"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["user"]["role"], "student")
+
+        status, page = self.request(instructor_client, "/student/profile")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-student-profile-page', page)
+
+    def test_student_cannot_switch_to_instructor_view(self):
+        student_client = self.client()
+        self.request(
+            student_client,
+            "/api/students",
+            {"username": "new student", "password": "student-password-123"},
+        )
+        status, _ = self.request(
+            student_client, "/api/switch-role", {"role": "instructor"}
+        )
+        self.assertEqual(status, 403)
+
+    def test_student_profile_formats_are_checked_without_contact_verification(self):
+        student_client = self.client()
+        self.request(
+            student_client,
+            "/api/students",
+            {"username": "profile student", "password": "student-password-123"},
+        )
+        today = date.today()
+        birth_date = date(
+            today.year - 20, today.month, min(today.day, 28)
+        ).isoformat()
+        payload = {
+            "height_cm": 170,
+            "weight_kg": 65,
+            "date_of_birth": birth_date,
+            "mobile_number": "+447700900123",
+            "email": "profile@example.com",
+            "notifications_opt_in": False,
+        }
+        status, result = self.request(
+            student_client, "/api/student/profile", payload
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn("email_verified", result["profile"])
+        self.assertNotIn("mobile_verified", result["profile"])
+
+        invalid_email = {**payload, "email": "not-an-email"}
+        status, _ = self.request(
+            student_client, "/api/student/profile", invalid_email
+        )
+        self.assertEqual(status, 400)
+        invalid_mobile = {**payload, "mobile_number": "07700900123"}
+        status, _ = self.request(
+            student_client, "/api/student/profile", invalid_mobile
+        )
+        self.assertEqual(status, 400)
+
+        status, page = self.request(student_client, "/student/dashboard")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-profile-summary', page)
+
+        status, _ = self.request(
+            student_client,
+            "/api/student/verify",
+            {"channel": "mobile", "code": "123456"},
+        )
+        self.assertEqual(status, 404)

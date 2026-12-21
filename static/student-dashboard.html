@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#185e55">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Student dashboard | Karate Club</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">道</span>
+      <div><p class="eyebrow">KARATE CLUB</p><p class="brand-subtitle">Student portal</p></div>
+    </header>
+    <section class="auth-card dashboard-card" data-dashboard="student">
+      <p class="section-kicker">STUDENT PORTAL</p>
+      <h1>Welcome, <span data-username>...</span>.</h1>
+      <p class="intro">You are signed in to your student account.</p>
+      <p class="account-id">Student ID <strong data-user-id>...</strong></p>
+      <button type="button" data-switch-role="instructor" hidden>Switch to instructor view</button>
+      <section class="club-panel">
+        <h2>Student profile</h2>
+        <div class="profile-summary" data-profile-summary><p class="empty-state">Loading your profile...</p></div>
+        <form data-notifications-form>
+          <label class="checkbox-label">
+            <input type="checkbox" name="notifications_opt_in">
+            Opt in to club notifications
+          </label>
+          <p class="field-help">This preference is saved for future club announcements.</p>
+          <p class="form-message" data-notifications-message role="status" aria-live="polite"></p>
+          <button type="submit">Save notification preference</button>
+        </form>
+        <p class="alternate-link"><a href="/student/profile">Edit student profile and contacts</a></p>
+      </section>
+      <section class="club-panel">
+        <h2>Your clubs</h2>
+        <form data-join-club>
+          <label>Instructor invite code<input name="invite_code" required maxlength="8" autocomplete="off"></label>
+          <p class="form-message" data-club-message role="status" aria-live="polite"></p>
+          <button type="submit">Join a club</button>
+        </form>
+        <div class="club-list" data-student-clubs><p class="empty-state">Loading your clubs...</p></div>
+      </section>
+      <button type="button" data-sign-out>Sign out</button>
+    </section>
+    <footer>Train with patience. Progress with purpose.</footer>
+  </main>
+  <script src="/static/auth.js"></script>
+</body>
+</html>

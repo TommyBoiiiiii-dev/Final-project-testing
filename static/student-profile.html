@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#185e55">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Student profile | Karate Club</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">道</span>
+      <div><p class="eyebrow">KARATE CLUB</p><p class="brand-subtitle">Student profile</p></div>
+    </header>
+    <section class="auth-card" data-student-profile-page>
+      <p class="section-kicker">STUDENT DETAILS</p>
+      <h1>Tell us about you.</h1>
+      <p class="intro">Your profile is stored with your account. Height and weight are in centimetres and kilograms.</p>
+      <button type="button" data-switch-role="instructor" hidden>Switch to instructor view</button>
+      <form data-profile-form>
+        <label>Height (cm)<input name="height_cm" type="number" min="50" max="260" step="0.1" required></label>
+        <label>Weight (kg)<input name="weight_kg" type="number" min="2" max="350" step="0.1" required></label>
+        <label>Date of birth<input name="date_of_birth" type="date" required></label>
+        <p class="field-help" data-profile-age></p>
+        <label>Mobile number<input name="mobile_number" type="tel" autocomplete="tel" inputmode="tel" pattern="\+[1-9][0-9]{7,14}" title="Enter +, your country calling code, and your number, such as +447700900123." placeholder="+447700900123" required></label>
+        <span class="field-help">Include + and your country calling code, followed by the number (for example, +447700900123). We check the format but do not confirm ownership.</span>
+        <label>Email address<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label class="checkbox-label">
+          <input type="checkbox" name="notifications_opt_in">
+          Opt in to club notifications
+        </label>
+        <p class="field-help">Email addresses are checked for a valid format; no confirmation email is sent.</p>
+        <p class="form-message" data-profile-message role="status" aria-live="polite"></p>
+        <button type="submit">Save student profile</button>
+      </form>
+
+    </section>
+    <footer>Train with patience. Progress with purpose.</footer>
+  </main>
+  <script src="/static/auth.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#185e55">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Create an instructor account | Karate Club</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">道</span>
+      <div><p class="eyebrow">KARATE CLUB</p><p class="brand-subtitle">A place to learn and grow</p></div>
+    </header>
+    <section class="auth-card">
+      <p class="section-kicker">INSTRUCTOR PORTAL</p>
+      <h1>Set up your instructor account.</h1>
+      <p class="intro">After signing up, you can create your club and invite students to join.</p>
+      <p class="auth-note">Instructor accounts can create clubs. Only instructors should register here.</p>
+      <form data-auth-form data-endpoint="/api/instructors" data-redirect="/instructor/dashboard">
+        <label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="32" aria-describedby="username-help"></label>
+        <span class="field-help" id="username-help">3–32 letters, numbers, spaces, dots, hyphens, or underscores.</span>
+        <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+        <label class="checkbox-label">
+          <input type="checkbox" name="also_student">
+          I also train as a student and want a student view.
+        </label>
+        <p class="field-help">You can add your student details after signing up.</p>
+        <p class="form-message" role="status" aria-live="polite"></p>
+        <button type="submit">Create instructor account <span aria-hidden="true">→</span></button>
+      </form>
+      <p class="auth-links">Already have an account? <a href="/instructor/login">Instructor sign in</a></p>
+      <p class="alternate-link"><a href="/">Back to home</a></p>
+    </section>
+    <footer>Train with patience. Progress with purpose.</footer>
+  </main>
+  <script src="/static/auth.js"></script>
+</body>
+</html>

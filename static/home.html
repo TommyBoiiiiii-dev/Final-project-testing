@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#185e55">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Karate Club</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="auth-shell">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">道</span>
+      <div><p class="eyebrow">KARATE CLUB</p><p class="brand-subtitle">A place to learn and grow</p></div>
+    </header>
+    <section class="auth-card home-card">
+      <p class="section-kicker">WELCOME</p>
+      <h1>Train with purpose.</h1>
+      <p class="intro">Choose your portal to continue.</p>
+      <nav class="portal-options" aria-label="Choose a portal">
+        <a class="portal-option" href="/student/login">
+          <span class="section-kicker">STUDENT PORTAL</span>
+          <strong>Student sign in</strong>
+          <span class="portal-action">Sign in or create an account <span aria-hidden="true">→</span></span>
+        </a>
+        <a class="portal-option" href="/instructor/login">
+          <span class="section-kicker">INSTRUCTOR PORTAL</span>
+          <strong>Instructor sign in</strong>
+          <span class="portal-action">Sign in or create an instructor account <span aria-hidden="true">→</span></span>
+        </a>
+      </nav>
+    </section>
+    <footer>Train with patience. Progress with purpose.</footer>
+  </main>
+  <script src="/static/auth.js"></script>
+</body>
+</html>
