@@ -19,7 +19,6 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).parent
 LOGIN_DB_PATH = ROOT / "login.db"
 CLUBS_DB_PATH = ROOT / "clubs.db"
-LEGACY_DB_PATH = ROOT / "karate_club.db"
 STATIC_DIR = ROOT / "static"
 SESSION_COOKIE = "karate_session"
 SESSION_LIFETIME = 7 * 24 * 60 * 60
@@ -51,7 +50,6 @@ def get_connection(database_path):
 
 
 def init_database():
-    login_database_existed = LOGIN_DB_PATH.exists()
     with get_connection(LOGIN_DB_PATH) as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -144,61 +142,11 @@ def init_database():
                 PRIMARY KEY (student_id, club_id)
             )
         """)
-    if not login_database_existed:
-        migrate_legacy_login_database()
     with get_connection(LOGIN_DB_PATH) as connection:
         connection.execute("""
             INSERT OR IGNORE INTO user_roles (user_id, role)
             SELECT id, role FROM users
         """)
-
-
-def migrate_legacy_login_database():
-    if not LEGACY_DB_PATH.is_file():
-        return
-    with get_connection(LEGACY_DB_PATH) as source:
-        tables = {
-            row["name"]
-            for row in source.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-        if "users" not in tables:
-            return
-        users = source.execute(
-            "SELECT id, username, password_hash, role, created_at FROM users"
-        ).fetchall()
-        session_columns = (
-            {row["name"] for row in source.execute("PRAGMA table_info(sessions)")}
-            if "sessions" in tables
-            else set()
-        )
-        if "active_role" in session_columns:
-            sessions = source.execute(
-                "SELECT token_hash, user_id, expires_at, active_role FROM sessions"
-            ).fetchall()
-        elif "sessions" in tables:
-            sessions = source.execute("""
-                SELECT sessions.token_hash, sessions.user_id, sessions.expires_at, users.role
-                FROM sessions JOIN users ON users.id = sessions.user_id
-            """).fetchall()
-        else:
-            sessions = []
-    with get_connection(LOGIN_DB_PATH) as destination:
-        destination.executemany(
-            """
-            INSERT OR IGNORE INTO users (id, username, password_hash, role, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            [tuple(user) for user in users],
-        )
-        destination.executemany(
-            """
-            INSERT OR IGNORE INTO sessions (token_hash, user_id, expires_at, active_role)
-            VALUES (?, ?, ?, ?)
-            """,
-            [tuple(session) for session in sessions],
-        )
 
 
 def hash_password(password):
@@ -728,7 +676,14 @@ class KarateClubHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         pages = {
-            "/": ("home.html", None),
+            "/": ("home.html", "authenticated"),
+            "/club": ("home.html", "authenticated"),
+            "/training": ("home.html", "authenticated"),
+            "/kata": ("home.html", "authenticated"),
+            "/kumite": ("home.html", "authenticated"),
+            "/feedback": ("home.html", "authenticated"),
+            "/training-plan": ("home.html", "authenticated"),
+            "/nutrition": ("home.html", "authenticated"),
             "/student/login": ("index.html", None),
             "/student/register": ("student-register.html", None),
             "/student/profile": ("student-profile.html", "student"),
@@ -749,7 +704,7 @@ class KarateClubHandler(BaseHTTPRequestHandler):
                         "/instructor/login" if required_role == "instructor" else "/student/login"
                     )
                     return
-                if user["role"] != required_role:
+                if required_role != "authenticated" and user["role"] != required_role:
                     self.send_redirect(
                         "/instructor/dashboard"
                         if user["role"] == "instructor"
@@ -769,7 +724,12 @@ class KarateClubHandler(BaseHTTPRequestHandler):
             self.serve_static(filename)
             return
         if path.startswith("/static/"):
-            self.serve_static(path.removeprefix("/static/"))
+            filename = path.removeprefix("/static/")
+            if filename == "home.html":
+                if self.request_user() is None:
+                    self.send_redirect("/student/login")
+                    return
+            self.serve_static(filename)
             return
         if path == "/api/me":
             user = self.request_user()

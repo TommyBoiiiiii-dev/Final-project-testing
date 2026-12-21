@@ -1,5 +1,4 @@
 import sqlite3
-import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,11 +13,9 @@ class AccountTests(unittest.TestCase):
         temp_path = Path(self.temp_dir.name)
         self.login_database_path = temp_path / "login.db"
         self.clubs_database_path = temp_path / "clubs.db"
-        self.legacy_database_path = temp_path / "legacy.db"
         self.database_patches = [
             patch.object(nutrition_app, "LOGIN_DB_PATH", self.login_database_path),
             patch.object(nutrition_app, "CLUBS_DB_PATH", self.clubs_database_path),
-            patch.object(nutrition_app, "LEGACY_DB_PATH", self.legacy_database_path),
         ]
         for database_patch in self.database_patches:
             database_patch.start()
@@ -84,51 +81,6 @@ class AccountTests(unittest.TestCase):
 
         nutrition_app.delete_session(token)
         self.assertIsNone(nutrition_app.get_session_user(token))
-
-    def test_existing_accounts_and_sessions_migrate_to_login_database(self):
-        legacy_token = "previous-session-token"
-        password = "safe-password-123"
-        with nutrition_app.get_connection(self.legacy_database_path) as connection:
-            connection.execute("""
-                CREATE TABLE users (
-                    id INTEGER PRIMARY KEY,
-                    username TEXT NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-            """)
-            connection.execute("""
-                CREATE TABLE sessions (
-                    token_hash TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    expires_at INTEGER NOT NULL
-                )
-            """)
-            connection.execute(
-                "INSERT INTO users VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                (42, "legacy student", nutrition_app.hash_password(password), "student"),
-            )
-            connection.execute(
-                "INSERT INTO sessions VALUES (?, ?, ?)",
-                (hashlib.sha256(legacy_token.encode("ascii")).hexdigest(), 42, 4_000_000_000),
-            )
-
-        with patch.object(
-            nutrition_app, "LOGIN_DB_PATH", Path(self.temp_dir.name) / "migrated-login.db"
-        ):
-            with patch.object(
-                nutrition_app, "CLUBS_DB_PATH", Path(self.temp_dir.name) / "migrated-clubs.db"
-            ):
-                nutrition_app.init_database()
-                self.assertEqual(
-                    nutrition_app.authenticate_user(
-                        "legacy student", password, "student"
-                    )["id"],
-                    42,
-                )
-                self.assertEqual(nutrition_app.get_session_user(legacy_token)["id"], 42)
-
 
 if __name__ == "__main__":
     unittest.main()

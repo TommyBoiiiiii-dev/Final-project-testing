@@ -65,27 +65,106 @@ function getStoredPhone(profile) {
 const homePage = document.querySelector('[data-home-page]');
 
 if (homePage) {
+  const pageNames = {
+    '/': ['home', 'OVERVIEW', 'Good training,'],
+    '/club': ['club', 'COMMUNITY', 'Your club'],
+    '/training': ['training', 'TRAINING', 'Training'],
+    '/kata': ['kata', 'TECHNIQUE', 'Kata'],
+    '/kumite': ['kumite', 'SPARRING', 'Kumite'],
+    '/feedback': ['feedback', 'COACH REVIEW', 'Personal feedback'],
+    '/training-plan': ['training-plan', 'PROGRAMME', 'Training plan'],
+    '/nutrition': ['nutrition', 'FUEL', 'Nutrition'],
+  };
+  const currentPath = window.location.pathname;
+  const [pageName, pageKicker, pageTitle] = pageNames[currentPath] || pageNames['/'];
+
+  for (const page of homePage.querySelectorAll('[data-app-page]')) {
+    page.hidden = page.dataset.appPage !== pageName;
+  }
+  for (const link of homePage.querySelectorAll('[data-nav-page]')) {
+    link.classList.toggle('active', link.dataset.navPage === pageName);
+  }
+  homePage.querySelector('[data-page-kicker]').textContent = pageKicker;
+  if (pageName === 'home') {
+    homePage.querySelector('[data-page-title]').innerHTML =
+      'Good training, <span data-home-name>athlete</span>.';
+  } else {
+    homePage.querySelector('[data-page-title]').textContent = pageTitle;
+  }
+
   fetch('/api/me')
     .then(async (response) => {
-      if (response.status === 401) return;
+      if (response.status === 401) {
+        homePage.querySelector('[data-sidebar-username]').textContent = 'Guest';
+        homePage.querySelector('[data-sidebar-auth]').textContent = 'Sign in';
+        homePage.querySelector('[data-sidebar-auth]').href = '/student/login';
+        if (pageName === 'club') {
+          homePage.querySelector('[data-club-page-content]').innerHTML =
+            '<p class="empty-state"><a href="/student/login">Sign in</a> to view club membership.</p>';
+        }
+        return;
+      }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load your account.');
       const user = data.user;
-      const dashboardLink = homePage.querySelector('[data-home-dashboard]');
-      homePage.querySelector('[data-home-username]').textContent = user.username;
-      dashboardLink.href =
+      homePage.querySelector('[data-sidebar-username]').textContent = user.username;
+      homePage.querySelector('[data-sidebar-auth]').textContent =
+        user.role === 'instructor' ? 'Instructor view' : 'Student view';
+      homePage.querySelector('[data-sidebar-auth]').href =
         user.role === 'instructor' ? '/instructor/dashboard' : '/student/dashboard';
-      dashboardLink.textContent =
-        user.role === 'instructor' ? 'Continue to instructor portal' : 'Continue to student portal';
-      homePage.querySelector('[data-home-intro]').textContent =
-        'You are signed in. Continue to your portal.';
-      homePage.querySelector('[data-home-portals]').hidden = true;
-      homePage.querySelector('[data-home-account]').hidden = false;
+      homePage.querySelector('[data-home-name]').textContent = user.username;
+      homePage.querySelector('[data-sign-out-app]').hidden = false;
+      if (pageName === 'club') await loadAppClub(homePage, user);
     })
     .catch((error) => {
       homePage.querySelector('[data-home-status]').textContent =
         error.message || 'Could not load your account.';
     });
+
+  const signOutButton = homePage.querySelector('[data-sign-out-app]');
+  signOutButton.addEventListener('click', async () => {
+    signOutButton.disabled = true;
+    try {
+      await apiRequest('/api/logout', { method: 'POST' });
+      window.location.assign('/student/login');
+    } catch (error) {
+      signOutButton.disabled = false;
+      window.alert(error.message || 'The server could not be reached.');
+    }
+  });
+
+  const agentForm = homePage.querySelector('[data-agent-form]');
+  if (agentForm) {
+    agentForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = agentForm.elements.namedItem('message');
+      const message = input.value.trim();
+      if (!message) return;
+      const messages = homePage.querySelector('[data-agent-messages]');
+      const userMessage = document.createElement('p');
+      userMessage.className = 'agent-message agent-message-user';
+      userMessage.textContent = message;
+      messages.append(userMessage);
+      input.value = '';
+
+      const lowerMessage = message.toLowerCase();
+      let reply =
+        'Keep the session controlled: warm up, work on one clear objective, and finish with easy movement and hydration.';
+      if (lowerMessage.includes('recovery') || lowerMessage.includes('sore')) {
+        reply = 'Recovery check: use light mobility, quality sleep, and a low-intensity session today if soreness is above normal.';
+      } else if (lowerMessage.includes('kata')) {
+        reply = 'For kata practice, repeat one sequence slowly, check posture and balance, then finish two controlled full runs.';
+      } else if (lowerMessage.includes('kumite') || lowerMessage.includes('spar')) {
+        reply = 'Build sparring from distance and timing: 3 rounds of controlled entries, exits, and defensive reactions.';
+      } else if (lowerMessage.includes('plan') || lowerMessage.includes('week')) {
+        reply = 'A balanced week can include two technique days, one conditioning day, one kumite session, and active recovery.';
+      }
+      const agentMessage = document.createElement('p');
+      agentMessage.className = 'agent-message';
+      agentMessage.textContent = reply;
+      window.setTimeout(() => messages.append(agentMessage), 350);
+    });
+  }
 }
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
@@ -133,6 +212,43 @@ function addClubCard(container, heading, detail) {
   description.textContent = detail;
   card.append(title, description);
   container.append(card);
+}
+
+async function loadAppClub(homePage, user) {
+  const container = homePage.querySelector('[data-club-page-content]');
+  const message = homePage.querySelector('[data-club-page-message]');
+  try {
+    if (user.role === 'instructor') {
+      const data = await apiRequest('/api/instructor/club');
+      if (!data.club) {
+        container.innerHTML =
+          '<p class="empty-state">You have not created a club yet. <a href="/instructor/dashboard">Set up your club</a>.</p>';
+        return;
+      }
+      container.innerHTML =
+        `<article class="club-card"><h3>${escapeHtml(data.club.name)}</h3>` +
+        `<p>Invite code: <strong>${escapeHtml(data.club.invite_code)}</strong></p>` +
+        `<p>${data.club.members.length} member${data.club.members.length === 1 ? '' : 's'}</p></article>`;
+      return;
+    }
+
+    const data = await apiRequest('/api/student/clubs');
+    container.replaceChildren();
+    if (!data.clubs.length) {
+      container.innerHTML =
+        '<p class="empty-state">You have not joined a club yet. <a href="/student/dashboard">Manage club membership</a>.</p>';
+      return;
+    }
+    for (const club of data.clubs) {
+      addClubCard(
+        container,
+        club.name,
+        `Instructor: ${club.instructor_username} · Club ID: ${club.id}`,
+      );
+    }
+  } catch (error) {
+    message.textContent = error.message || 'Could not load club information.';
+  }
 }
 
 async function loadStudentClubs() {

@@ -25,7 +25,6 @@ class RegistrationRouteTests(unittest.TestCase):
         self.database_patches = [
             patch.object(nutrition_app, "LOGIN_DB_PATH", temp_path / "login.db"),
             patch.object(nutrition_app, "CLUBS_DB_PATH", temp_path / "clubs.db"),
-            patch.object(nutrition_app, "LEGACY_DB_PATH", temp_path / "legacy.db"),
         ]
         for database_patch in self.database_patches:
             database_patch.start()
@@ -88,6 +87,10 @@ class RegistrationRouteTests(unittest.TestCase):
         self.assertEqual(result["club"]["instructor_id"], instructor_id)
 
     def test_student_signup_cannot_select_instructor_role_or_create_a_club(self):
+        status, page = self.request(self.client(), "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-auth-form', page)
+
         student_client = self.client()
         status, result = self.request(
             student_client,
@@ -212,3 +215,33 @@ class RegistrationRouteTests(unittest.TestCase):
                 status, page = self.request(self.client(), path)
                 self.assertEqual(status, 200)
                 self.assertIn(b'data-redirect="/"', page)
+
+    def test_training_pages_require_authentication(self):
+        routes = (
+            "/",
+            "/club",
+            "/training",
+            "/kata",
+            "/kumite",
+            "/feedback",
+            "/training-plan",
+            "/nutrition",
+            "/static/home.html",
+        )
+        for path in routes:
+            with self.subTest(path=path):
+                status, page = self.request(self.client(), path)
+                self.assertEqual(status, 200)
+                self.assertIn(b'data-auth-form', page)
+
+        student_client = self.client()
+        self.request(
+            student_client,
+            "/api/students",
+            {"username": "route student", "password": "student-password-123"},
+        )
+        for path in routes:
+            with self.subTest(authenticated_path=path):
+                status, page = self.request(student_client, path)
+                self.assertEqual(status, 200)
+                self.assertIn(b'data-app-shell', page)

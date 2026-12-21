@@ -11,7 +11,7 @@ A mobile-friendly student and instructor portal with a Progressive Web App (PWA)
    py nutrition_app.py
    ```
 
-3. The app prints a local network address such as `http://192.168.1.20:8000`. Open it on your computer or on an iPhone/Android phone connected to the same Wi-Fi. The home page offers student and instructor sign-in links.
+3. The app prints a local network address such as `http://192.168.1.20:8000`. Open it on your computer or on an iPhone/Android phone connected to the same Wi-Fi. `/` is the main training dashboard, with student and instructor sign-in available as secondary account flows.
 4. If Windows Firewall asks, allow Python on **private networks only**. Stop the server with `Ctrl+C`.
 
 The server binds to the computer's selected local network interface so nearby phones can reach it. Use this prototype only on a trusted private Wi-Fi network. The local HTTP connection is not encrypted; do not use a password that you use for other services.
@@ -23,8 +23,6 @@ The first run creates two local databases, both ignored by Git:
 - `login.db` stores account IDs, usernames, password hashes, roles, and login sessions.
 - Student measurements, date of birth, contact details, and notification preference are also stored in `login.db`, separately from club data. Age is calculated from date of birth and is not stored.
 - `clubs.db` stores clubs, reusable instructor invite codes, and student memberships. A club's `instructor_id` points to the instructor's account ID in `login.db`.
-
-If `karate_club.db` from an earlier version exists, the first run copies its users and sessions into `login.db`; it leaves the old file untouched. The existing `nutrition.db` is not used or changed.
 
 ## Accounts
 

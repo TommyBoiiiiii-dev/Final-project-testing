@@ -12,37 +12,112 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <main class="auth-shell">
-    <header class="brand">
-      <span class="brand-mark" aria-hidden="true">道</span>
-      <div><p class="eyebrow">KARATE CLUB</p><p class="brand-subtitle">A place to learn and grow</p></div>
-    </header>
-    <section class="auth-card home-card" data-home-page>
-      <p class="section-kicker">WELCOME</p>
-      <h1>Train with purpose.</h1>
-      <p class="intro" data-home-intro>Choose your portal to continue.</p>
-      <p class="form-message" data-home-status role="status" aria-live="polite"></p>
-      <nav class="portal-options" data-home-portals aria-label="Choose a portal">
-        <a class="portal-option" href="/student/login">
-          <span class="section-kicker">STUDENT PORTAL</span>
-          <strong>Student sign in</strong>
-          <span class="portal-action">Sign in or create an account <span aria-hidden="true">→</span></span>
-        </a>
-        <a class="portal-option" href="/instructor/login">
-          <span class="section-kicker">INSTRUCTOR PORTAL</span>
-          <strong>Instructor sign in</strong>
-          <span class="portal-action">Sign in or create an instructor account <span aria-hidden="true">→</span></span>
-        </a>
+  <main class="app-shell" data-app-shell data-home-page>
+    <aside class="app-sidebar">
+      <a class="app-brand" href="/" aria-label="Karate Club home">
+        <span class="brand-mark" aria-hidden="true">道</span>
+        <span>
+          <span class="eyebrow">KARATE CLUB</span>
+          <span class="brand-subtitle">Training centre</span>
+        </span>
+      </a>
+      <nav class="app-nav" aria-label="Main navigation">
+        <a href="/" data-nav-page="home"><span aria-hidden="true">⌂</span> Home</a>
+        <a href="/club" data-nav-page="club"><span aria-hidden="true">◎</span> Club</a>
+        <a href="/training" data-nav-page="training"><span aria-hidden="true">◫</span> Training</a>
+        <a href="/kata" data-nav-page="kata"><span aria-hidden="true">◇</span> Kata</a>
+        <a href="/kumite" data-nav-page="kumite"><span aria-hidden="true">⚔</span> Kumite</a>
+        <a href="/feedback" data-nav-page="feedback"><span aria-hidden="true">◉</span> Personal feedback</a>
+        <a href="/training-plan" data-nav-page="training-plan"><span aria-hidden="true">□</span> Training plan</a>
+        <a href="/nutrition" data-nav-page="nutrition"><span aria-hidden="true">◒</span> Nutrition</a>
       </nav>
-      <section class="portal-options" data-home-account hidden>
-        <p class="profile-detail">Signed in as <strong data-home-username></strong>.</p>
-        <a class="portal-option" data-home-dashboard href="/">
-          <strong>Continue to your portal</strong>
-          <span class="portal-action">Open your dashboard <span aria-hidden="true">→</span></span>
-        </a>
+      <div class="sidebar-account" data-sidebar-account>
+        <p data-sidebar-username>Guest</p>
+        <a href="/student/login" data-sidebar-auth>Sign in</a>
+      </div>
+    </aside>
+
+    <section class="app-main">
+      <header class="app-topbar">
+        <div>
+          <p class="section-kicker" data-page-kicker>OVERVIEW</p>
+          <h1 data-page-title>Good training, <span data-home-name>athlete</span>.</h1>
+        </div>
+        <button type="button" class="secondary-button" data-sign-out-app hidden>Sign out</button>
+      </header>
+
+      <section class="app-page" data-app-page="home">
+        <div class="metric-grid" aria-label="Training analytics">
+          <article class="metric-card"><span>Training sessions</span><strong>12</strong><small>this month</small></article>
+          <article class="metric-card"><span>Training time</span><strong>8.4h</strong><small>+1.2h this week</small></article>
+          <article class="metric-card"><span>Current streak</span><strong>5</strong><small>consecutive days</small></article>
+          <article class="metric-card"><span>Readiness</span><strong>78%</strong><small>good to train</small></article>
+        </div>
+        <div class="dashboard-grid">
+          <article class="content-panel">
+            <div class="panel-heading"><div><p class="section-kicker">ACTIVITY</p><h2>Training overview</h2></div><button type="button" class="text-button">This week</button></div>
+            <div class="chart-bars" aria-label="Weekly training minutes">
+              <div><span style="height:42%"></span><small>Mon</small></div>
+              <div><span style="height:68%"></span><small>Tue</small></div>
+              <div><span style="height:55%"></span><small>Wed</small></div>
+              <div><span style="height:82%"></span><small>Thu</small></div>
+              <div><span style="height:63%"></span><small>Fri</small></div>
+              <div><span style="height:28%"></span><small>Sat</small></div>
+              <div><span style="height:48%"></span><small>Sun</small></div>
+            </div>
+          </article>
+          <article class="content-panel agent-panel">
+            <div class="panel-heading"><div><p class="section-kicker">COACH ASSISTANT</p><h2>AI training agent</h2></div><span class="status-dot">Ready</span></div>
+            <div class="agent-messages" data-agent-messages>
+              <p class="agent-message">Hello. Ask me about recovery, training focus, or today's session.</p>
+            </div>
+            <form class="agent-form" data-agent-form>
+              <label class="sr-only" for="agent-input">Message the AI training agent</label>
+              <input id="agent-input" name="message" placeholder="Ask about your training..." autocomplete="off">
+              <button type="submit" aria-label="Send message">→</button>
+            </form>
+          </article>
+        </div>
       </section>
+
+      <section class="app-page" data-app-page="club" hidden>
+        <div class="content-panel">
+          <div class="panel-heading"><div><p class="section-kicker">COMMUNITY</p><h2>Your club</h2></div></div>
+          <p class="form-message" data-club-page-message></p>
+          <div data-club-page-content><p class="empty-state">Sign in to view your club.</p></div>
+        </div>
+      </section>
+
+      <section class="app-page" data-app-page="training" hidden>
+        <div class="section-grid">
+          <article class="content-panel"><p class="section-kicker">TODAY</p><h2>Training session</h2><p>Technique and conditioning block</p><button type="button">Start session</button></article>
+          <article class="content-panel"><p class="section-kicker">NEXT</p><h2>Club class</h2><p>Thursday · 18:30</p><button type="button" class="secondary-button">View details</button></article>
+        </div>
+      </section>
+      <section class="app-page" data-app-page="kata" hidden>
+        <div class="content-panel"><p class="section-kicker">TECHNIQUE</p><h2>Kata library</h2><p>Track the katas you practice and record your next grading target.</p></div>
+      </section>
+      <section class="app-page" data-app-page="kumite" hidden>
+        <div class="content-panel"><p class="section-kicker">SPARRING</p><h2>Kumite</h2><p>Review rounds, opponents, tactics, and sparring progress.</p></div>
+      </section>
+      <section class="app-page" data-app-page="feedback" hidden>
+        <div class="content-panel"><p class="section-kicker">COACH REVIEW</p><h2>Personal feedback</h2><p>No feedback has been recorded yet.</p></div>
+      </section>
+      <section class="app-page" data-app-page="training-plan" hidden>
+        <div class="content-panel"><p class="section-kicker">PROGRAMME</p><h2>Training plan</h2><p>Your weekly plan will appear here.</p></div>
+      </section>
+      <section class="app-page" data-app-page="nutrition" hidden>
+        <div class="content-panel"><p class="section-kicker">FUEL</p><h2>Nutrition</h2><p>Plan meals and monitor hydration alongside your training.</p></div>
+      </section>
+      <p class="form-message app-status" data-home-status role="status" aria-live="polite"></p>
     </section>
-    <footer>Train with patience. Progress with purpose.</footer>
+
+    <nav class="app-taskbar" aria-label="Mobile main navigation">
+      <a href="/" data-nav-page="home"><span aria-hidden="true">⌂</span><small>Home</small></a>
+      <a href="/training" data-nav-page="training"><span aria-hidden="true">◫</span><small>Train</small></a>
+      <a href="/club" data-nav-page="club"><span aria-hidden="true">◎</span><small>Club</small></a>
+      <a href="/nutrition" data-nav-page="nutrition"><span aria-hidden="true">◒</span><small>Nutrition</small></a>
+    </nav>
   </main>
   <script src="/static/auth.js"></script>
 </body>
