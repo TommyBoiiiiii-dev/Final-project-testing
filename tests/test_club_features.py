@@ -71,11 +71,12 @@ class ClubFeatureTests(unittest.TestCase):
         )
 
         self.other_client = self.client()
-        self.request(
+        _, result, _ = self.request(
             self.other_client,
             "/api/students",
             {"username": "other student", "password": "student-password-123"},
         )
+        self.other = result["user"]
 
     def tearDown(self):
         self.server.shutdown()
@@ -130,6 +131,61 @@ class ClubFeatureTests(unittest.TestCase):
             body=body,
             headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
         )
+
+    def seed_member_club_activity(self, member_id):
+        storage_key = "a" * 32 + ".pdf"
+        lesson_plan_path = nutrition_app.LESSON_PLAN_DIR / storage_key
+        lesson_plan_path.parent.mkdir(parents=True, exist_ok=True)
+        lesson_plan_path.write_bytes(b"%PDF-1.7 member plan")
+        with nutrition_app.get_connection(nutrition_app.CLUBS_DB_PATH) as connection:
+            connection.execute(
+                """
+                INSERT INTO club_events (
+                    club_id, title, starts_at, ends_at, created_by
+                ) VALUES (?, 'Member event', '2026-12-26T10:00',
+                          '2026-12-26T11:00', ?)
+                """,
+                (self.club["id"], member_id),
+            )
+            connection.execute(
+                """
+                INSERT INTO club_events (
+                    club_id, title, starts_at, ends_at, created_by
+                ) VALUES (?, 'Admin event', '2026-12-27T10:00',
+                          '2026-12-27T11:00', ?)
+                """,
+                (self.club["id"], self.instructor["id"]),
+            )
+            connection.executemany(
+                """
+                INSERT INTO club_feedback (
+                    club_id, student_id, instructor_id, feedback
+                ) VALUES (?, ?, ?, ?)
+                """,
+                [
+                    (self.club["id"], member_id, self.instructor["id"], "Received"),
+                    (self.club["id"], self.other["id"], member_id, "Authored"),
+                    (
+                        self.club["id"],
+                        self.other["id"],
+                        self.instructor["id"],
+                        "Unrelated",
+                    ),
+                ],
+            )
+        with nutrition_app.get_connection(
+            nutrition_app.LESSON_PLANS_DB_PATH
+        ) as connection:
+            connection.execute(
+                """
+                INSERT INTO lesson_plans (
+                    club_id, title, original_filename, storage_key, media_type,
+                    created_by
+                ) VALUES (?, 'Member plan', 'member.pdf', ?, 'application/pdf', ?)
+                """,
+                (self.club["id"], storage_key, member_id),
+            )
+        return lesson_plan_path
 
     def test_instructor_can_add_edit_and_delete_club_events(self):
         event_payload = {
@@ -232,11 +288,424 @@ class ClubFeatureTests(unittest.TestCase):
         self.assertEqual(result["member"]["club_role"], "instructor")
 
         status, result, _ = self.request(
-            self.student_client,
+            self.instructor_client,
             f"/api/clubs/{self.club['id']}/members",
         )
         self.assertEqual(status, 200)
         self.assertEqual(result["members"][0]["grade"], "10th Dan")
+
+    def test_student_can_leave_and_club_activity_is_deleted_but_personal_data_remains(self):
+        lesson_plan_path = self.seed_member_club_activity(self.student["id"])
+        status, _, _ = self.request(
+            self.student_client,
+            "/api/personal-events",
+            {
+                "title": "Personal appointment",
+                "starts_at": "2026-12-28T10:00",
+                "ends_at": "2026-12-28T11:00",
+            },
+        )
+        self.assertEqual(status, 201)
+        with nutrition_app.get_connection(nutrition_app.LOGIN_DB_PATH) as connection:
+            connection.execute(
+                """
+                INSERT INTO student_tracker_entries (
+                    user_id, category, entry_date, title
+                ) VALUES (?, 'training', '2026-12-22', 'Personal session')
+                """,
+                (self.student["id"],),
+            )
+
+        status, result, _ = self.request(
+            self.student_client,
+            f"/api/student/clubs/{self.club['id']}",
+            method="DELETE",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["message"], "You left the club.")
+        self.assertFalse(lesson_plan_path.exists())
+        access = nutrition_app.get_club_access(self.student["id"], self.club["id"])
+        self.assertFalse(access["is_member"])
+
+        with nutrition_app.get_connection(nutrition_app.MEMBERS_DB_PATH) as connection:
+            membership = connection.execute(
+                "SELECT 1 FROM memberships WHERE student_id = ? AND club_id = ?",
+                (self.student["id"], self.club["id"]),
+            ).fetchone()
+        self.assertIsNone(membership)
+        with nutrition_app.get_connection(nutrition_app.CLUBS_DB_PATH) as connection:
+            member_events = connection.execute(
+                "SELECT 1 FROM club_events WHERE club_id = ? AND created_by = ?",
+                (self.club["id"], self.student["id"]),
+            ).fetchone()
+            admin_event = connection.execute(
+                "SELECT 1 FROM club_events WHERE club_id = ? AND created_by = ?",
+                (self.club["id"], self.instructor["id"]),
+            ).fetchone()
+            feedback = connection.execute(
+                "SELECT student_id, instructor_id, feedback FROM club_feedback "
+                "WHERE club_id = ?",
+                (self.club["id"],),
+            ).fetchall()
+            personal_event = connection.execute(
+                "SELECT 1 FROM personal_events WHERE owner_id = ?",
+                (self.student["id"],),
+            ).fetchone()
+        self.assertIsNone(member_events)
+        self.assertIsNotNone(admin_event)
+        self.assertEqual([row["feedback"] for row in feedback], ["Unrelated"])
+        self.assertIsNotNone(personal_event)
+        with nutrition_app.get_connection(nutrition_app.LESSON_PLANS_DB_PATH) as connection:
+            member_plan = connection.execute(
+                "SELECT 1 FROM lesson_plans WHERE club_id = ? AND created_by = ?",
+                (self.club["id"], self.student["id"]),
+            ).fetchone()
+        self.assertIsNone(member_plan)
+        with nutrition_app.get_connection(nutrition_app.LOGIN_DB_PATH) as connection:
+            personal_entry = connection.execute(
+                "SELECT 1 FROM student_tracker_entries WHERE user_id = ?",
+                (self.student["id"],),
+            ).fetchone()
+        self.assertIsNotNone(personal_entry)
+        status, _, _ = self.request(
+            self.student_client, f"/api/clubs/{self.club['id']}/events"
+        )
+        self.assertEqual(status, 403)
+
+    def test_instructor_can_remove_a_member_but_cannot_remove_the_club_admin(self):
+        lesson_plan_path = self.seed_member_club_activity(self.student["id"])
+        status, result, _ = self.request(
+            self.instructor_client,
+            f"/api/clubs/{self.club['id']}/members/{self.instructor['id']}",
+            method="DELETE",
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("admin cannot be removed", result["error"])
+
+        status, result, _ = self.request(
+            self.instructor_client,
+            f"/api/clubs/{self.club['id']}/members/{self.student['id']}",
+            method="DELETE",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["message"], "Member removed from the club.")
+        self.assertFalse(lesson_plan_path.exists())
+        with nutrition_app.get_connection(nutrition_app.MEMBERS_DB_PATH) as connection:
+            membership = connection.execute(
+                "SELECT 1 FROM memberships WHERE student_id = ? AND club_id = ?",
+                (self.student["id"], self.club["id"]),
+            ).fetchone()
+        self.assertIsNone(membership)
+
+    def test_ownership_transfer_requires_password_and_promotes_new_admin(self):
+        self.request(
+            self.other_client,
+            "/api/student/clubs/join",
+            {"invite_code": self.club["invite_code"]},
+        )
+        transfer_path = f"/api/clubs/{self.club['id']}/transfer"
+        status, result, _ = self.request(
+            self.instructor_client,
+            transfer_path,
+            {"new_owner_id": self.other["id"], "password": "wrong-password"},
+        )
+        self.assertEqual(status, 403)
+        self.assertIn("password", result["error"])
+        self.assertEqual(
+            nutrition_app.get_instructor_club(self.instructor["id"])["id"],
+            self.club["id"],
+        )
+
+        status, result, _ = self.request(
+            self.instructor_client,
+            transfer_path,
+            {
+                "new_owner_id": self.other["id"],
+                "password": "instructor-password-123",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["transfer"]["owner_id"], self.other["id"])
+        self.assertEqual(
+            nutrition_app.get_user_roles(self.other["id"]),
+            ["instructor", "student"],
+        )
+        self.assertIsNone(nutrition_app.get_instructor_club(self.instructor["id"]))
+        with nutrition_app.get_connection(nutrition_app.MEMBERS_DB_PATH) as connection:
+            membership = connection.execute(
+                "SELECT 1 FROM memberships WHERE student_id = ? AND club_id = ?",
+                (self.other["id"], self.club["id"]),
+            ).fetchone()
+        self.assertIsNone(membership)
+
+        status, result, _ = self.request(
+            self.other_client,
+            "/api/switch-role",
+            {"role": "instructor"},
+        )
+        self.assertEqual(status, 200)
+        status, result, _ = self.request(self.other_client, "/api/instructor/club")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["club"]["id"], self.club["id"])
+
+    def test_ownership_transfer_rejects_member_who_already_owns_a_club(self):
+        second_owner_client = self.client()
+        self.request(
+            second_owner_client,
+            "/api/instructors",
+            {
+                "username": "second instructor",
+                "password": "second-instructor-password-123",
+            },
+        )
+        self.request(
+            second_owner_client,
+            "/api/instructor/club",
+            {"name": "Second club"},
+        )
+        self.request(
+            second_owner_client,
+            "/api/switch-role",
+            {"role": "student"},
+        )
+        self.request(
+            second_owner_client,
+            "/api/student/clubs/join",
+            {"invite_code": self.club["invite_code"]},
+        )
+        _, account, _ = self.request(second_owner_client, "/api/me")
+        target_id = account["user"]["id"]
+
+        status, result, _ = self.request(
+            self.instructor_client,
+            f"/api/clubs/{self.club['id']}/transfer",
+            {
+                "new_owner_id": target_id,
+                "password": "instructor-password-123",
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("already owns another club", result["error"])
+        self.assertEqual(
+            nutrition_app.get_instructor_club(self.instructor["id"])["id"],
+            self.club["id"],
+        )
+
+    def test_my_clubs_includes_role_rank_and_lesson_plan_access(self):
+        status, result, _ = self.request(self.student_client, "/api/my-clubs")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result["clubs"]), 1)
+        student_club = result["clubs"][0]
+        self.assertEqual(student_club["id"], self.club["id"])
+        self.assertEqual(student_club["club_role"], "student")
+        self.assertEqual(student_club["grade"], "10th Kyu")
+        self.assertFalse(student_club["can_view_plans"])
+
+        status, result, _ = self.request(self.instructor_client, "/api/my-clubs")
+        self.assertEqual(status, 200)
+        instructor_club = result["clubs"][0]
+        self.assertEqual(instructor_club["club_role"], "instructor")
+        self.assertEqual(instructor_club["grade"], "")
+        self.assertTrue(instructor_club["can_view_plans"])
+
+    def test_student_tracker_entries_are_private_and_editable(self):
+        payload = {
+            "entry_date": "2026-12-21",
+            "title": "Kata practice",
+            "tag": "karate",
+            "value": 45,
+            "details": "Worked on balance.",
+        }
+        status, result, _ = self.request(
+            self.student_client,
+            "/api/student/trackers/training",
+            payload,
+        )
+        self.assertEqual(status, 201)
+        entry_id = result["entry"]["id"]
+        self.assertEqual(result["entry"]["value"], 45)
+
+        status, result, _ = self.request(
+            self.other_client, "/api/student/trackers/training"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["entries"], [])
+
+        status, result, _ = self.request(
+            self.student_client,
+            f"/api/student/trackers/training/{entry_id}",
+            {**payload, "title": "Updated kata practice"},
+            method="PUT",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["entry"]["title"], "Updated kata practice")
+
+        status, _, _ = self.request(
+            self.other_client,
+            f"/api/student/trackers/training/{entry_id}",
+            method="DELETE",
+        )
+        self.assertEqual(status, 404)
+
+        status, result, _ = self.request(
+            self.student_client,
+            f"/api/student/trackers/training/{entry_id}",
+            method="DELETE",
+        )
+        self.assertEqual(status, 200)
+
+        status, result, _ = self.request(
+            self.student_client, "/api/student/trackers/nutrition"
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(result["error"], "Choose a valid personal tracking page.")
+
+        status, result, _ = self.request(
+            self.student_client,
+            "/api/student/trackers/nutrition",
+            {
+                "entry_date": "2026-12-21",
+                "title": "Meal",
+                "tag": "breakfast",
+                "value": 0,
+                "details": "Legacy nutrition entry",
+            },
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(result["error"], "Choose a valid personal tracking page.")
+
+    def test_feedback_is_club_scoped_and_students_acknowledge_receipt(self):
+        payload = {
+            "student_id": self.student["id"],
+            "feedback": "Keep your stance stable during turns.",
+            "work_on": "Slow Heian Shodan turns and check balance.",
+        }
+        status, result, _ = self.request(
+            self.instructor_client,
+            f"/api/clubs/{self.club['id']}/feedback",
+            payload,
+        )
+        self.assertEqual(status, 201)
+        feedback_id = result["feedback"]["id"]
+        self.assertEqual(result["feedback"]["student_username"], "club student")
+
+        status, result, _ = self.request(self.student_client, "/api/feedback")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(result["feedback"]), 1)
+        self.assertIsNone(result["feedback"][0]["acknowledged_at"])
+
+        status, result, _ = self.request(
+            self.student_client,
+            f"/api/feedback/{feedback_id}/acknowledge",
+            {},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(result["feedback"]["acknowledged_at"])
+
+        status, result, _ = self.request(
+            self.instructor_client, "/api/feedback"
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(result["feedback"][0]["acknowledged_at"])
+
+        status, _, _ = self.request(
+            self.other_client,
+            f"/api/feedback/{feedback_id}/acknowledge",
+            {},
+        )
+        self.assertEqual(status, 404)
+
+    def test_instructor_and_student_modes_have_separate_club_access(self):
+        other_instructor_client = self.client()
+        self.request(
+            other_instructor_client,
+            "/api/instructors",
+            {
+                "username": "second club instructor",
+                "password": "instructor-password-123",
+            },
+        )
+        _, other_club_result, _ = self.request(
+            other_instructor_client,
+            "/api/instructor/club",
+            {"name": "Other Karate Club"},
+        )
+        other_club_id = other_club_result["club"]["id"]
+        self.request(
+            self.instructor_client, "/api/switch-role", {"role": "student"}
+        )
+        self.request(
+            self.instructor_client,
+            "/api/student/clubs/join",
+            {"invite_code": other_club_result["club"]["invite_code"]},
+        )
+        self.request(
+            self.instructor_client, "/api/switch-role", {"role": "instructor"}
+        )
+
+        status, result, _ = self.request(
+            self.instructor_client, "/api/my-clubs"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([club["id"] for club in result["clubs"]], [self.club["id"]])
+        status, _, _ = self.request(
+            self.instructor_client, f"/api/clubs/{other_club_id}/events"
+        )
+        self.assertEqual(status, 403)
+
+        self.request(
+            self.instructor_client, "/api/switch-role", {"role": "student"}
+        )
+        status, result, _ = self.request(
+            self.instructor_client, "/api/my-clubs"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [club["id"] for club in result["clubs"]], [other_club_id]
+        )
+        status, _, _ = self.request(
+            self.instructor_client, f"/api/clubs/{other_club_id}/events"
+        )
+        self.assertEqual(status, 200)
+
+        status, _, _ = self.request(
+            self.instructor_client,
+            f"/api/clubs/{self.club['id']}/events",
+        )
+        self.assertEqual(status, 403)
+
+        status, _, _ = self.request(
+            self.instructor_client,
+            f"/api/clubs/{self.club['id']}/events",
+            {
+                "title": "Student mode cannot publish club events",
+                "starts_at": "2026-12-22T10:00",
+                "ends_at": "2026-12-22T11:00",
+            },
+        )
+        self.assertEqual(status, 403)
+
+        status, _, _ = self.request(
+            self.instructor_client,
+            "/api/student/trackers/training",
+            {
+                "entry_date": "2026-12-22",
+                "title": "Personal training",
+                "tag": "karate",
+                "value": 30,
+                "details": "",
+            },
+        )
+        self.assertEqual(status, 201)
+
+        self.request(
+            self.instructor_client, "/api/switch-role", {"role": "instructor"}
+        )
+        status, _, _ = self.request(
+            self.instructor_client, "/api/student/trackers/training"
+        )
+        self.assertEqual(status, 403)
+
     def test_personal_events_are_private_and_do_not_change_club_events(self):
         event_payload = {
             "title": "Instructor personal event",

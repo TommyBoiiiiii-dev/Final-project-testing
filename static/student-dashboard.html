@@ -8,7 +8,6 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Student dashboard | Karate Club</title>
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -23,7 +22,7 @@
       <p class="intro">You are signed in to your student account.</p>
       <p class="account-id">Student ID <strong data-user-id>...</strong></p>
       <button type="button" data-switch-role="instructor" hidden>Switch to instructor view</button>
-      <p class="alternate-link"><a href="/">Personal training home</a> · <a href="/calendar">Club calendar</a> · <a href="/lesson-plans">Shared lesson plans</a></p>
+      <p class="alternate-link"><a href="/">Personal training home</a> · <a href="/club">Your clubs</a> · <a href="/calendar">All calendars</a> · <a href="/lesson-plans" data-student-lesson-plan-nav hidden>Lesson plans</a></p>
       <section class="club-panel">
         <h2>Student profile</h2>
         <div class="profile-summary" data-profile-summary><p class="empty-state">Loading your profile...</p></div>

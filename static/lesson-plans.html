@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#185e55">
+  <title>Lesson plans | Karate Club</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="app-shell" data-app-shell data-home-page>
+    <aside class="app-sidebar">
+      <a class="app-brand" href="/" aria-label="Karate Club home"><span class="brand-mark" aria-hidden="true">道</span><span><span class="eyebrow">KARATE CLUB</span><span class="brand-subtitle">Training centre</span></span></a>
+      <nav class="app-nav" aria-label="Main navigation">
+        <a href="/" data-nav-page="home">⌂ Home</a><a href="/club" data-nav-page="club">◎ Club</a>
+        <a href="/training" data-nav-page="training" data-student-nav>◫ Training</a><a href="/kata" data-nav-page="kata">◇ Kata</a>
+        <a href="/techniques" data-nav-page="techniques">✦ Techniques</a><a href="/calendar" data-nav-page="calendar">Calendar</a>
+        <a href="/members" data-nav-page="members" data-instructor-nav hidden>Members</a>
+        <a href="/lesson-plans" data-nav-page="lesson-plans" data-lesson-plans-nav hidden>Lesson plans</a>
+        <a href="/kumite" data-nav-page="kumite" data-student-nav>⚔ Kumite</a>
+        <a href="/feedback" data-nav-page="feedback"><span aria-hidden="true">◉</span> <span data-feedback-nav-label>Personal feedback</span></a>
+        <a href="/training-plan" data-nav-page="training-plan" data-student-nav>□ Training plan</a>
+        <a href="/nutrition" data-nav-page="nutrition" data-student-nav>◒ Nutrition</a>
+      </nav>
+      <div class="sidebar-account"><p data-sidebar-username>Guest</p><a href="/student/login" data-sidebar-auth>Sign in</a></div>
+    </aside>
+    <section class="app-main">
+      <header class="app-topbar"><div><p class="section-kicker" data-page-kicker>TRAINING RESOURCES</p><h1 data-page-title>Lesson plans</h1></div>
+        <div class="app-topbar-actions"><button type="button" data-calendar-add-event aria-label="Add event" title="Add event" hidden>+</button><button type="button" class="secondary-button" data-mode-switch hidden>Switch view</button><button type="button" class="secondary-button" data-sign-out-app hidden>Sign out</button></div>
+      </header>
+      <section class="app-page" data-app-page="lesson-plans">
+        <div class="content-panel"><p class="section-kicker">TRAINING RESOURCES</p><h2>Lesson plans</h2>
+          <p>Lesson plans are available to club instructors and coaches.</p><div data-lesson-plans-content><p class="empty-state">Loading lesson plans...</p></div>
+        </div>
+      </section>
+      <p class="form-message app-status" data-home-status role="status" aria-live="polite"></p>
+    </section>
+    <nav class="app-taskbar" aria-label="Mobile main navigation">
+      <a href="/" data-nav-page="home">Home</a><a href="/training" data-nav-page="training" data-student-nav>Train</a>
+      <a href="/kata" data-nav-page="kata">Kata</a><a href="/techniques" data-nav-page="techniques">Tech</a>
+      <a href="/club" data-nav-page="club">Club</a><a href="/calendar" data-nav-page="calendar">Calendar</a>
+      <a href="/members" data-nav-page="members" data-instructor-nav hidden>Members</a>
+      <a href="/lesson-plans" data-nav-page="lesson-plans" data-lesson-plans-nav hidden>Plans</a>
+      <a href="/feedback" data-nav-page="feedback"><small data-feedback-nav-label>Feedback</small></a>
+      <a href="/nutrition" data-nav-page="nutrition" data-student-nav>Nutrition</a>
+    </nav>
+  </main>
+  <script src="/static/auth.js"></script>
+</body>
+</html>

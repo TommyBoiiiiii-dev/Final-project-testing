@@ -4,80 +4,58 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#185e55">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Karate Club</title>
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <main class="app-shell" data-app-shell data-home-page>
     <aside class="app-sidebar">
-      <a class="app-brand" href="/" aria-label="Karate Club home">
-        <span class="brand-mark" aria-hidden="true">道</span>
-        <span>
-          <span class="eyebrow">KARATE CLUB</span>
-          <span class="brand-subtitle">Training centre</span>
-        </span>
-      </a>
+      <a class="app-brand" href="/" aria-label="Karate Club home"><span class="brand-mark" aria-hidden="true">道</span><span><span class="eyebrow">KARATE CLUB</span><span class="brand-subtitle">Training centre</span></span></a>
       <nav class="app-nav" aria-label="Main navigation">
-        <a href="/" data-nav-page="home"><span aria-hidden="true">⌂</span> Home</a>
-        <a href="/club" data-nav-page="club"><span aria-hidden="true">◎</span> Club</a>
-        <a href="/training" data-nav-page="training"><span aria-hidden="true">◫</span> Training</a>
-        <a href="/kata" data-nav-page="kata"><span aria-hidden="true">◇</span> Kata</a>
-        <a href="/techniques" data-nav-page="techniques"><span aria-hidden="true">✦</span> Techniques</a>
-        <a href="/calendar" data-nav-page="calendar">Calendar</a>
+        <a href="/" data-nav-page="home">⌂ Home</a><a href="/club" data-nav-page="club">◎ Club</a>
+        <a href="/training" data-nav-page="training" data-student-nav>◫ Training</a><a href="/kata" data-nav-page="kata">◇ Kata</a>
+        <a href="/techniques" data-nav-page="techniques">✦ Techniques</a><a href="/calendar" data-nav-page="calendar">Calendar</a>
         <a href="/members" data-nav-page="members" data-instructor-nav hidden>Members</a>
-        <a href="/lesson-plans" data-nav-page="lesson-plans">Lesson plans</a>
-        <a href="/kumite" data-nav-page="kumite"><span aria-hidden="true">⚔</span> Kumite</a>
-        <a href="/feedback" data-nav-page="feedback"><span aria-hidden="true">◉</span> Personal feedback</a>
-        <a href="/training-plan" data-nav-page="training-plan"><span aria-hidden="true">□</span> Training plan</a>
-        <a href="/nutrition" data-nav-page="nutrition"><span aria-hidden="true">◒</span> Nutrition</a>
+        <a href="/lesson-plans" data-nav-page="lesson-plans" data-lesson-plans-nav hidden>Lesson plans</a>
+        <a href="/kumite" data-nav-page="kumite" data-student-nav>⚔ Kumite</a>
+        <a href="/feedback" data-nav-page="feedback"><span aria-hidden="true">◉</span> <span data-feedback-nav-label>Personal feedback</span></a>
+        <a href="/training-plan" data-nav-page="training-plan" data-student-nav>□ Training plan</a>
+        <a href="/nutrition" data-nav-page="nutrition" data-student-nav>◒ Nutrition</a>
       </nav>
-      <div class="sidebar-account" data-sidebar-account>
-        <p data-sidebar-username>Guest</p>
-        <a href="/student/login" data-sidebar-auth>Sign in</a>
-      </div>
+      <div class="sidebar-account"><p data-sidebar-username>Guest</p><a href="/student/login" data-sidebar-auth>Sign in</a></div>
     </aside>
-
     <section class="app-main">
       <header class="app-topbar">
-        <div>
-          <p class="section-kicker" data-page-kicker>OVERVIEW</p>
-          <h1 data-page-title>Good training, <span data-home-name>athlete</span>.</h1>
-        </div>
-        <div class="app-topbar-actions">
-          <button type="button" data-calendar-add-event aria-label="Add event" title="Add event" hidden>+</button>
+        <div><p class="section-kicker" data-page-kicker>OVERVIEW</p><h1 data-page-title>Good training, <span data-home-name>athlete</span>.</h1></div>
+        <div class="app-topbar-actions"><button type="button" data-calendar-add-event aria-label="Add event" title="Add event" hidden>+</button>
+          <button type="button" class="secondary-button" data-mode-switch hidden>Switch view</button>
           <button type="button" class="secondary-button" data-sign-out-app hidden>Sign out</button>
         </div>
       </header>
-
       <section class="app-page" data-app-page="home">
-        <div class="metric-grid" aria-label="Training analytics">
-          <article class="metric-card"><span>Training sessions</span><strong>12</strong><small>this month</small></article>
-          <article class="metric-card"><span>Training time</span><strong>8.4h</strong><small>+1.2h this week</small></article>
-          <article class="metric-card"><span>Current streak</span><strong>5</strong><small>consecutive days</small></article>
-          <article class="metric-card"><span>Readiness</span><strong>78%</strong><small>good to train</small></article>
+        <div class="content-panel" data-student-home>
+          <p class="section-kicker">PERSONAL TRAINING</p><h2>Your training space</h2>
+          <p data-personal-home-summary>Loading your personal training records...</p>
+          <p class="alternate-link"><a href="/training">Training log</a> · <a href="/kumite">Kumite log</a> · <a href="/training-plan">Training plan</a></p>
         </div>
-        <div class="dashboard-grid">
+        <div class="content-panel" data-instructor-home hidden>
+          <p class="section-kicker">CLUB MANAGEMENT</p><h2>Your club</h2><p data-instructor-home-summary>Loading your club...</p>
+          <p class="alternate-link"><a href="/club">Club details</a> · <a href="/calendar">Club calendar</a> · <a href="/members">Members</a> · <a href="/lesson-plans">Lesson plans</a> · <a href="/feedback">Student feedback</a></p>
+        </div>
+        <div class="dashboard-grid" data-student-nav>
           <article class="content-panel">
             <div class="panel-heading"><div><p class="section-kicker">ACTIVITY</p><h2>Training overview</h2></div><button type="button" class="text-button">This week</button></div>
             <div class="chart-bars" aria-label="Weekly training minutes">
-              <div><span style="height:42%"></span><small>Mon</small></div>
-              <div><span style="height:68%"></span><small>Tue</small></div>
-              <div><span style="height:55%"></span><small>Wed</small></div>
-              <div><span style="height:82%"></span><small>Thu</small></div>
-              <div><span style="height:63%"></span><small>Fri</small></div>
-              <div><span style="height:28%"></span><small>Sat</small></div>
+              <div><span style="height:42%"></span><small>Mon</small></div><div><span style="height:68%"></span><small>Tue</small></div>
+              <div><span style="height:55%"></span><small>Wed</small></div><div><span style="height:82%"></span><small>Thu</small></div>
+              <div><span style="height:63%"></span><small>Fri</small></div><div><span style="height:28%"></span><small>Sat</small></div>
               <div><span style="height:48%"></span><small>Sun</small></div>
             </div>
           </article>
           <article class="content-panel agent-panel">
             <div class="panel-heading"><div><p class="section-kicker">COACH ASSISTANT</p><h2>AI training agent</h2></div><span class="status-dot">Ready</span></div>
-            <div class="agent-messages" data-agent-messages>
-              <p class="agent-message">Hello. Ask me about recovery, training focus, or today's session.</p>
-            </div>
+            <div class="agent-messages" data-agent-messages><p class="agent-message">Hello. Ask me about recovery, training focus, or today's session.</p></div>
             <form class="agent-form" data-agent-form>
               <label class="sr-only" for="agent-input">Message the AI training agent</label>
               <input id="agent-input" name="message" placeholder="Ask about your training..." autocomplete="off">
@@ -86,120 +64,16 @@
           </article>
         </div>
       </section>
-
-      <section class="app-page" data-app-page="club" hidden>
-        <div class="content-panel">
-          <div class="panel-heading"><div><p class="section-kicker">COMMUNITY</p><h2>Your club</h2></div></div>
-          <p class="form-message" data-club-page-message></p>
-          <div data-club-page-content><p class="empty-state">Sign in to view your club.</p></div>
-        </div>
-      </section>
-
-      <section class="app-page" data-app-page="members" hidden>
-        <div class="content-panel">
-          <div class="panel-heading"><div><p class="section-kicker">CLUB MANAGEMENT</p><h2>Members</h2></div></div>
-          <p>Assign member ranks and roles. Instructors and coaches can view lesson plans; students cannot.</p>
-          <div data-members-page-content><p class="empty-state">Loading club members...</p></div>
-        </div>
-      </section>
-
-      <section class="app-page" data-app-page="calendar" hidden>
-        <div class="content-panel calendar-panel">
-          <div class="calendar-heading">
-            <p>Club events and your private personal events.</p>
-          </div>
-          <div class="calendar-toolbar">
-            <label>Club<select data-calendar-club></select></label>
-            <button type="button" data-calendar-previous>Previous month</button>
-            <strong data-calendar-month></strong>
-            <button type="button" data-calendar-next>Next month</button>
-          </div>
-          <div data-calendar-content><p class="empty-state">Loading club events...</p></div>
-          <dialog class="calendar-dialog" data-calendar-form-dialog aria-labelledby="calendar-form-heading">
-            <form data-calendar-event-form>
-              <h2 data-calendar-form-heading id="calendar-form-heading">Add event</h2>
-              <input type="hidden" name="event_id">
-              <label data-calendar-event-scope-label>Calendar
-                <select name="event_scope" data-calendar-event-scope>
-                  <option value="personal">Personal event (private)</option>
-                  <option value="club">Club event</option>
-                </select>
-              </label>
-              <label>Event title<input name="title" required maxlength="120"></label>
-              <label>Starts<input name="starts_at" type="datetime-local" required></label>
-              <label>Ends<input name="ends_at" type="datetime-local" required></label>
-              <label>Location<input name="location" maxlength="160"></label>
-              <label>Details<textarea name="description" maxlength="2000"></textarea></label>
-              <p class="form-message" data-calendar-form-message role="status"></p>
-              <div class="calendar-dialog-actions">
-                <button type="submit" data-calendar-save>Save event</button>
-                <button type="button" data-calendar-cancel>Cancel</button>
-              </div>
-            </form>
-          </dialog>
-          <dialog class="calendar-dialog" data-calendar-event-dialog aria-labelledby="calendar-event-title">
-            <h2 data-calendar-event-title></h2>
-            <p data-calendar-event-type></p>
-            <p data-calendar-event-time></p>
-            <p data-calendar-event-location></p>
-            <p data-calendar-event-description></p>
-            <p class="form-message" data-calendar-event-message role="status"></p>
-            <div class="calendar-dialog-actions">
-              <button type="button" data-calendar-edit-event hidden>Edit event</button>
-              <button type="button" data-calendar-delete-event hidden>Delete event</button>
-              <button type="button" data-calendar-close-event>Close</button>
-            </div>
-          </dialog>
-        </div>
-      </section>
-
-      <section class="app-page" data-app-page="lesson-plans" hidden>
-        <div class="content-panel">
-          <p class="section-kicker">TRAINING RESOURCES</p>
-          <h2>Lesson plans</h2>
-          <p>Plans are available only to members selected by a club instructor.</p>
-          <div data-lesson-plans-content><p class="empty-state">Loading lesson plans...</p></div>
-        </div>
-      </section>
-
-      <section class="app-page" data-app-page="training" hidden>
-        <div class="section-grid">
-          <article class="content-panel"><p class="section-kicker">TODAY</p><h2>Training session</h2><p>Technique and conditioning block</p><button type="button">Start session</button></article>
-          <article class="content-panel"><p class="section-kicker">NEXT</p><h2>Club class</h2><p>Thursday · 18:30</p><button type="button" class="secondary-button">View details</button></article>
-        </div>
-      </section>
-      <section class="app-page" data-app-page="kata" hidden>
-        <div class="content-panel library-intro"><p class="section-kicker">JKA REFERENCE</p><h2>Kata library</h2><p>Open a kata to review its complete move sequence, stance, direction, timing, and footwork.</p></div>
-        <div class="kata-list" data-kata-list aria-live="polite"><p class="empty-state">Loading the kata library...</p></div>
-      </section>
-      <section class="app-page" data-app-page="techniques" hidden>
-        <div class="content-panel library-intro"><p class="section-kicker">JKA REFERENCE</p><h2>Technique library</h2><p>Browse stances, strikes, blocks, kicks, and movement. Open a category for its technique details.</p></div>
-        <div class="technique-list" data-technique-list aria-live="polite"><p class="empty-state">Loading the technique library...</p></div>
-      </section>
-      <section class="app-page" data-app-page="kumite" hidden>
-        <div class="content-panel"><p class="section-kicker">SPARRING</p><h2>Kumite</h2><p>Review rounds, opponents, tactics, and sparring progress.</p></div>
-      </section>
-      <section class="app-page" data-app-page="feedback" hidden>
-        <div class="content-panel"><p class="section-kicker">COACH REVIEW</p><h2>Personal feedback</h2><p>No feedback has been recorded yet.</p></div>
-      </section>
-      <section class="app-page" data-app-page="training-plan" hidden>
-        <div class="content-panel"><p class="section-kicker">PROGRAMME</p><h2>Training plan</h2><p>Your weekly plan will appear here.</p></div>
-      </section>
-      <section class="app-page" data-app-page="nutrition" hidden>
-        <div class="content-panel"><p class="section-kicker">FUEL</p><h2>Nutrition</h2><p>Plan meals and monitor hydration alongside your training.</p></div>
-      </section>
       <p class="form-message app-status" data-home-status role="status" aria-live="polite"></p>
     </section>
-
     <nav class="app-taskbar" aria-label="Mobile main navigation">
-      <a href="/" data-nav-page="home"><span aria-hidden="true">⌂</span><small>Home</small></a>
-      <a href="/training" data-nav-page="training"><span aria-hidden="true">◫</span><small>Train</small></a>
-      <a href="/kata" data-nav-page="kata"><span aria-hidden="true">◇</span><small>Kata</small></a>
-      <a href="/techniques" data-nav-page="techniques"><span aria-hidden="true">✦</span><small>Tech</small></a>
-      <a href="/club" data-nav-page="club"><span aria-hidden="true">◎</span><small>Club</small></a>
-      <a href="/calendar" data-nav-page="calendar"><span aria-hidden="true">Cal</span><small>Calendar</small></a>
-      <a href="/lesson-plans" data-nav-page="lesson-plans"><span aria-hidden="true">Plans</span><small>Plans</small></a>
-      <a href="/nutrition" data-nav-page="nutrition"><span aria-hidden="true">◒</span><small>Nutrition</small></a>
+      <a href="/" data-nav-page="home">Home</a><a href="/training" data-nav-page="training" data-student-nav>Train</a>
+      <a href="/kata" data-nav-page="kata">Kata</a><a href="/techniques" data-nav-page="techniques">Tech</a>
+      <a href="/club" data-nav-page="club">Club</a><a href="/calendar" data-nav-page="calendar">Calendar</a>
+      <a href="/members" data-nav-page="members" data-instructor-nav hidden>Members</a>
+      <a href="/lesson-plans" data-nav-page="lesson-plans" data-lesson-plans-nav hidden>Plans</a>
+      <a href="/feedback" data-nav-page="feedback"><small data-feedback-nav-label>Feedback</small></a>
+      <a href="/nutrition" data-nav-page="nutrition" data-student-nav>Nutrition</a>
     </nav>
   </main>
   <script src="/static/auth.js"></script>

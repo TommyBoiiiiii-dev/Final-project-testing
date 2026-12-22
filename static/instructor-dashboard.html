@@ -8,7 +8,6 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Instructor dashboard | Karate Club</title>
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -38,7 +37,7 @@
           <p class="invite-code" data-invite-code></p>
           <h3>Members</h3>
           <div class="club-list" data-club-members><p class="empty-state">No students have joined yet.</p></div>
-          <p class="alternate-link"><a href="/members">Manage members</a> · <a href="/calendar">Manage club events</a> · <a href="/lesson-plans">Upload and share lesson plans</a></p>
+          <p class="alternate-link"><a href="/members">Manage members</a> · <a href="/clubs/0" data-instructor-club-page>Open club</a> · <a href="/clubs/0/calendar" data-instructor-club-calendar>Club calendar</a> · <a href="/lesson-plans" data-instructor-lesson-plans>Upload and share lesson plans</a></p>
         </div>
       </section>
       <button type="button" data-sign-out>Sign out</button>

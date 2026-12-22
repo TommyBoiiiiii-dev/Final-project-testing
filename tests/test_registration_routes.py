@@ -223,6 +223,8 @@ class RegistrationRouteTests(unittest.TestCase):
         routes = (
             "/",
             "/club",
+            "/calendar",
+            "/lesson-plans",
             "/training",
             "/kata",
             "/techniques",
@@ -230,6 +232,8 @@ class RegistrationRouteTests(unittest.TestCase):
             "/feedback",
             "/training-plan",
             "/nutrition",
+            "/clubs/1",
+            "/clubs/1/calendar",
             "/static/home.html",
         )
         for path in routes:
@@ -249,6 +253,88 @@ class RegistrationRouteTests(unittest.TestCase):
                 status, page = self.request(student_client, path)
                 self.assertEqual(status, 200)
                 self.assertIn(b'data-app-shell', page)
+        status, page = self.request(student_client, "/nutrition")
+        self.assertEqual(status, 200)
+        self.assertIn(b"TO BE IMPLEMENTED", page)
+        self.assertIn(b"data-food-photo-analysis-placeholder", page)
+        self.assertNotIn(b'data-tracker-content="nutrition"', page)
+
+    def test_app_routes_serve_their_own_single_page_templates(self):
+        student_client = self.client()
+        self.request(
+            student_client,
+            "/api/students",
+            {"username": "separate page student", "password": "student-password-123"},
+        )
+        instructor_client = self.client()
+        self.request(
+            instructor_client,
+            "/api/instructors",
+            {
+                "username": "separate page instructor",
+                "password": "instructor-password-123",
+            },
+        )
+
+        routes = (
+            (student_client, "/", "home"),
+            (student_client, "/club", "club"),
+            (student_client, "/clubs/1", "club-detail"),
+            (instructor_client, "/members", "members"),
+            (student_client, "/calendar", "calendar"),
+            (student_client, "/clubs/1/calendar", "calendar"),
+            (instructor_client, "/lesson-plans", "lesson-plans"),
+            (student_client, "/training", "training"),
+            (student_client, "/kata", "kata"),
+            (instructor_client, "/techniques", "techniques"),
+            (student_client, "/kumite", "kumite"),
+            (student_client, "/feedback", "feedback"),
+            (student_client, "/training-plan", "training-plan"),
+            (student_client, "/nutrition", "nutrition"),
+        )
+        for client, path, page_name in routes:
+            with self.subTest(path=path):
+                status, page = self.request(client, path)
+                self.assertEqual(status, 200)
+                self.assertIn(
+                    f'data-app-page="{page_name}"'.encode("utf-8"),
+                    page,
+                )
+                self.assertEqual(page.count(b'data-app-page='), 1)
+
+    def test_members_page_requires_instructor_view(self):
+        student_client = self.client()
+        self.request(
+            student_client,
+            "/api/students",
+            {"username": "member page student", "password": "student-password-123"},
+        )
+        status, page = self.request(student_client, "/members")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'data-app-shell', page)
+
+        instructor_client = self.client()
+        self.request(
+            instructor_client,
+            "/api/instructors",
+            {
+                "username": "member page instructor",
+                "password": "instructor-password-123",
+            },
+        )
+        status, page = self.request(instructor_client, "/members")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-app-shell', page)
+
+        status, page = self.request(instructor_client, "/training")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-dashboard="instructor"', page)
+        self.request(
+            instructor_client, "/api/switch-role", {"role": "student"}
+        )
+        status, page = self.request(instructor_client, "/training")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-app-shell', page)
 
     def test_kata_and_technique_reference_routes_require_auth_and_serve_full_data(self):
         guest_client = self.client()
@@ -280,3 +366,17 @@ class RegistrationRouteTests(unittest.TestCase):
             sum(len(category["techniques"]) for category in result["categories"]),
             91,
         )
+
+        instructor_client = self.client()
+        self.request(
+            instructor_client,
+            "/api/instructors",
+            {"username": "reference instructor", "password": "instructor-password-123"},
+        )
+        for path in ("/kata", "/techniques"):
+            status, page = self.request(instructor_client, path)
+            self.assertEqual(status, 200)
+            self.assertIn(b'data-app-shell', page)
+        for path in ("/api/katas", "/api/techniques"):
+            status, _ = self.request(instructor_client, path)
+            self.assertEqual(status, 200)

@@ -247,6 +247,28 @@ footer {
   padding: 4px;
 }
 
+.app-nav a.active,
+.app-taskbar a.active {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.app-shell[data-account-mode="student"] .app-main {
+  border-top: 4px solid #286b3b;
+}
+
+.app-shell[data-account-mode="instructor"] .app-main {
+  border-top: 4px solid #714c19;
+}
+
+.app-shell[data-account-mode="student"] .section-kicker {
+  color: #286b3b;
+}
+
+.app-shell[data-account-mode="instructor"] .section-kicker {
+  color: #714c19;
+}
+
 .sidebar-account {
   margin-top: 8px;
 }
@@ -296,6 +318,48 @@ footer {
   margin-bottom: 10px;
 }
 
+.tracker-form {
+  margin: 16px 0;
+}
+
+.tracker-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tracker-field textarea {
+  min-height: 90px;
+  padding: 6px;
+  font: inherit;
+}
+
+.tracker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tracker-entry {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid #aaa;
+}
+
+.tracker-entry h3,
+.tracker-entry h4,
+.tracker-entry p {
+  margin: 4px 0;
+}
+
+.tracker-meta {
+  font-size: .9rem;
+}
+
+.tracker-detail {
+  white-space: pre-wrap;
+}
+
 .calendar-heading,
 .calendar-toolbar {
   display: flex;
@@ -329,6 +393,26 @@ footer {
 
 .calendar-toolbar label {
   min-width: 180px;
+}
+
+.calendar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  width: 100%;
+}
+
+.calendar-filters .calendar-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.calendar-filters .calendar-filter input {
+  width: auto;
+  min-height: 0;
 }
 
 .calendar-toolbar strong {
@@ -540,7 +624,8 @@ footer {
 
   .dashboard-grid,
   .section-grid,
-  .technique-card-grid {
+  .technique-card-grid,
+  .tracker-form-grid {
     grid-template-columns: 1fr;
   }
 

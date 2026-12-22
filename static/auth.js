@@ -80,13 +80,27 @@ if (homePage) {
     '/nutrition': ['nutrition', 'FUEL', 'Nutrition'],
   };
   const currentPath = window.location.pathname;
-  const [pageName, pageKicker, pageTitle] = pageNames[currentPath] || pageNames['/'];
+  const clubDetailMatch = currentPath.match(/^\/clubs\/(\d+)$/);
+  const clubCalendarMatch = currentPath.match(/^\/clubs\/(\d+)\/calendar$/);
+  const clubId = Number((clubDetailMatch || clubCalendarMatch || [])[1]) || null;
+  const pageName = clubDetailMatch
+    ? 'club-detail'
+    : clubCalendarMatch
+      ? 'calendar'
+      : (pageNames[currentPath] || pageNames['/'])[0];
+  const pageMetadata = pageName === 'club-detail'
+    ? ['club-detail', 'COMMUNITY', 'Club']
+    : pageName === 'calendar' && clubCalendarMatch
+      ? ['calendar', 'CLUB UPDATES', 'Club calendar']
+      : pageNames[currentPath] || pageNames['/'];
+  const [, pageKicker, pageTitle] = pageMetadata;
+  const activeNavigationPage = pageName === 'club-detail' ? 'club' : pageName;
 
   for (const page of homePage.querySelectorAll('[data-app-page]')) {
     page.hidden = page.dataset.appPage !== pageName;
   }
   for (const link of homePage.querySelectorAll('[data-nav-page]')) {
-    link.classList.toggle('active', link.dataset.navPage === pageName);
+    link.classList.toggle('active', link.dataset.navPage === activeNavigationPage);
   }
   homePage.querySelector('[data-page-kicker]').textContent = pageKicker;
   if (pageName === 'home') {
@@ -95,9 +109,6 @@ if (homePage) {
   } else {
     homePage.querySelector('[data-page-title]').textContent = pageTitle;
   }
-  if (pageName === 'kata') loadKataLibrary(homePage);
-  if (pageName === 'techniques') loadTechniqueLibrary(homePage);
-
   fetch('/api/me')
     .then(async (response) => {
       if (response.status === 401) {
@@ -117,21 +128,89 @@ if (homePage) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load your account.');
       const user = data.user;
+      const isInstructorMode = user.role === 'instructor';
+      homePage.dataset.accountMode = user.role;
       homePage.querySelector('[data-sidebar-username]').textContent = user.username;
       homePage.querySelector('[data-sidebar-auth]').textContent =
         user.role === 'instructor' ? 'Instructor view' : 'Student view';
       homePage.querySelector('[data-sidebar-auth]').href =
         user.role === 'instructor' ? '/instructor/dashboard' : '/student/dashboard';
       for (const link of homePage.querySelectorAll('[data-instructor-nav]')) {
-        link.hidden = user.role !== 'instructor';
+        link.hidden = !isInstructorMode;
       }
+      for (const link of homePage.querySelectorAll('[data-student-nav]')) {
+        link.hidden = isInstructorMode;
+      }
+      for (const label of homePage.querySelectorAll('[data-feedback-nav-label]')) {
+        label.textContent = isInstructorMode ? 'Student feedback' : 'Personal feedback';
+      }
+      const studentHome = homePage.querySelector('[data-student-home]');
+      if (studentHome) studentHome.hidden = isInstructorMode;
+      const instructorHome = homePage.querySelector('[data-instructor-home]');
+      if (instructorHome) instructorHome.hidden = !isInstructorMode;
+      const modeSwitch = homePage.querySelector('[data-mode-switch]');
+      const nextRole = isInstructorMode ? 'student' : 'instructor';
+      modeSwitch.hidden = !user.roles.includes(nextRole);
+      modeSwitch.textContent = isInstructorMode
+        ? 'Switch to Student view'
+        : 'Switch to Instructor view';
+      modeSwitch.addEventListener('click', async () => {
+        modeSwitch.disabled = true;
+        try {
+          await apiRequest('/api/switch-role', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: nextRole }),
+          });
+          window.location.assign('/');
+        } catch (error) {
+          homePage.querySelector('[data-home-status]').textContent =
+            error.message || 'Could not switch views.';
+          modeSwitch.disabled = false;
+        }
+      });
       const homeName = homePage.querySelector('[data-home-name]');
       if (homeName) homeName.textContent = user.username;
       homePage.querySelector('[data-sign-out-app]').hidden = false;
-      if (pageName === 'club') await loadAppClub(homePage);
+      const { clubs } = await apiRequest('/api/my-clubs');
+      const canViewAnyLessonPlans = clubs.some((club) => club.can_view_plans);
+      const studentOnlyPages = [
+        'training', 'kumite', 'training-plan', 'nutrition',
+      ];
+      if (
+        (isInstructorMode && studentOnlyPages.includes(pageName))
+        || (!isInstructorMode && pageName === 'members')
+      ) {
+        window.location.replace(isInstructorMode ? '/instructor/dashboard' : '/club');
+        return;
+      }
+      if (pageName === 'home') {
+        homePage.querySelector('[data-page-kicker]').textContent =
+          isInstructorMode ? 'CLUB WORKSPACE' : 'PERSONAL TRAINING';
+        homePage.querySelector('[data-page-title]').textContent =
+          isInstructorMode ? `${user.username}'s club` : `Welcome, ${user.username}.`;
+        await loadAppHome(homePage, user, clubs);
+      }
+      if (pageName === 'kata') await loadKataLibrary(homePage);
+      if (pageName === 'techniques') await loadTechniqueLibrary(homePage);
+      for (const link of homePage.querySelectorAll('[data-lesson-plans-nav]')) {
+        link.hidden = !canViewAnyLessonPlans;
+      }
+      if (pageName === 'lesson-plans' && !canViewAnyLessonPlans) {
+        window.location.replace('/club');
+        return;
+      }
+      if (pageName === 'club') await loadAppClub(homePage, clubs);
+      if (pageName === 'club-detail') await loadClubDetail(homePage, clubId, clubs);
       if (pageName === 'members') await loadMembersPage(homePage);
-      if (pageName === 'calendar') await loadCalendarPage(homePage);
-      if (pageName === 'lesson-plans') await loadLessonPlansPage(homePage);
+      if (pageName === 'calendar') await loadCalendarPage(homePage, clubCalendarMatch ? clubId : null, clubs);
+      if (pageName === 'lesson-plans') {
+        await loadLessonPlansPage(homePage, clubs, isInstructorMode);
+      }
+      if (pageName === 'feedback') await loadFeedbackPage(homePage, user);
+      if (studentTrackerConfig[pageName]) {
+        await loadStudentTrackerPage(homePage, pageName);
+      }
     })
     .catch((error) => {
       homePage.querySelector('[data-home-status]').textContent =
@@ -237,10 +316,19 @@ function createTextElement(tagName, className, text) {
   return element;
 }
 
-function renderMembershipControls(container, club, members, grades) {
+function renderMembershipControls(
+  container, club, owner, members, grades, refreshMembers
+) {
   const section = document.createElement('section');
   section.className = 'club-panel';
   section.append(createTextElement('h3', '', 'Club members'));
+  const ownerRow = document.createElement('article');
+  ownerRow.className = 'club-member-row';
+  ownerRow.append(
+    createTextElement('strong', '', owner.username),
+    createTextElement('p', '', 'Club admin (owner) - cannot be removed'),
+  );
+  section.append(ownerRow);
   for (const member of members) {
     const card = document.createElement('article');
     card.className = 'club-member-row';
@@ -303,7 +391,10 @@ function renderMembershipControls(container, club, members, grades) {
     message.setAttribute('role', 'status');
     const actions = document.createElement('div');
     actions.className = 'club-member-actions';
-    actions.append(saveButton, message);
+    const removeButton = document.createElement('button');
+    removeButton.type = 'button';
+    removeButton.textContent = 'Remove from club';
+    actions.append(saveButton, removeButton, message);
     saveButton.addEventListener('click', async () => {
       saveButton.disabled = true;
       message.textContent = 'Saving...';
@@ -325,12 +416,113 @@ function renderMembershipControls(container, club, members, grades) {
         saveButton.disabled = false;
       }
     });
+    removeButton.addEventListener('click', async () => {
+      if (!window.confirm(
+        `Remove ${member.username} from ${club.name}? Their club-specific records and uploaded plans will be deleted.`,
+      )) return;
+      removeButton.disabled = true;
+      message.textContent = 'Removing member and club data...';
+      try {
+        await apiRequest(`/api/clubs/${club.id}/members/${member.id}`, {
+          method: 'DELETE',
+        });
+        message.textContent = 'Member removed; their club data was deleted.';
+        await refreshMembers();
+      } catch (error) {
+        message.textContent = error.message || 'Could not remove this member.';
+        removeButton.disabled = false;
+      }
+    });
     card.append(identity, fields, actions);
     section.append(card);
   }
   if (!members.length) {
     section.append(createTextElement('p', 'empty-state', 'No members have joined yet.'));
   }
+  container.append(section);
+}
+
+function renderOwnershipTransfer(container, club, owner, members) {
+  const section = document.createElement('section');
+  section.className = 'club-panel';
+  section.append(createTextElement('h3', '', 'Transfer club ownership'));
+  section.append(
+    createTextElement(
+      'p',
+      '',
+      `Current admin: ${owner.username}. Enter your password again to confirm the transfer.`,
+    ),
+  );
+  if (!members.length) {
+    section.append(
+      createTextElement(
+        'p',
+        'empty-state',
+        'A club must have a member before ownership can be transferred.',
+      ),
+    );
+    container.append(section);
+    return;
+  }
+
+  const form = document.createElement('form');
+  form.className = 'tracker-form';
+  const grid = document.createElement('div');
+  grid.className = 'tracker-form-grid';
+  const memberLabel = document.createElement('label');
+  memberLabel.className = 'tracker-field';
+  memberLabel.append(document.createTextNode('New club admin'));
+  const memberSelect = document.createElement('select');
+  memberSelect.name = 'new_owner_id';
+  memberSelect.required = true;
+  for (const member of members) {
+    const option = document.createElement('option');
+    option.value = member.id;
+    option.textContent = member.username;
+    memberSelect.append(option);
+  }
+  memberLabel.append(memberSelect);
+
+  const passwordLabel = document.createElement('label');
+  passwordLabel.className = 'tracker-field';
+  passwordLabel.append(document.createTextNode('Your password'));
+  const passwordInput = document.createElement('input');
+  passwordInput.type = 'password';
+  passwordInput.name = 'password';
+  passwordInput.required = true;
+  passwordInput.minLength = 8;
+  passwordInput.maxLength = 128;
+  passwordInput.autocomplete = 'current-password';
+  passwordLabel.append(passwordInput);
+  grid.append(memberLabel, passwordLabel);
+
+  const message = createTextElement('p', 'form-message', '');
+  message.setAttribute('role', 'status');
+  const submit = createTextElement('button', '', 'Transfer ownership');
+  submit.type = 'submit';
+  form.append(grid, message, submit);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    message.textContent = 'Transferring ownership...';
+    try {
+      const result = await apiRequest(`/api/clubs/${club.id}/transfer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          new_owner_id: Number(memberSelect.value),
+          password: passwordInput.value,
+        }),
+      });
+      message.textContent =
+        `Ownership transferred to ${result.transfer.owner_username}. Returning to your dashboard...`;
+      window.setTimeout(() => window.location.assign('/instructor/dashboard'), 900);
+    } catch (error) {
+      message.textContent = error.message || 'Could not transfer club ownership.';
+      submit.disabled = false;
+    }
+  });
+  section.append(form);
   container.append(section);
 }
 
@@ -344,9 +536,12 @@ async function loadMembersPage(homePage) {
     renderMembershipControls(
       container,
       managedClub,
+      data.owner,
       data.members,
       data.grades,
+      refreshMembers,
     );
+    renderOwnershipTransfer(container, managedClub, data.owner, data.members);
   }
 
   try {
@@ -374,62 +569,144 @@ async function loadMembersPage(homePage) {
   }
 }
 
-async function loadAppClub(homePage) {
+async function loadAppClub(homePage, clubs) {
   const container = homePage.querySelector('[data-club-page-content]');
   const message = homePage.querySelector('[data-club-page-message]');
-  try {
-    const data = await apiRequest('/api/my-clubs');
-    container.replaceChildren();
-    if (!data.clubs.length) {
-      container.append(
-        createTextElement('p', 'empty-state', 'You have not joined or created a club yet.'),
-      );
-      return;
+  container.replaceChildren();
+  message.textContent = '';
+  if (!clubs.length) {
+    container.append(
+      createTextElement('p', 'empty-state', 'You have not joined or created a club yet.'),
+    );
+    return;
+  }
+  for (const club of clubs) {
+    const card = document.createElement('article');
+    card.className = 'club-card';
+    const title = createTextElement('h3', '', '');
+    const clubLink = createTextElement('a', '', club.name);
+    clubLink.href = `/clubs/${club.id}`;
+    title.append(clubLink);
+    card.append(title);
+    card.append(
+      createTextElement(
+        'p',
+        '',
+        `Instructor: ${club.instructor_username} · Your role: ${club.club_role}`,
+      ),
+    );
+    if (club.invite_code) {
+      card.append(createTextElement('p', '', `Invite code: ${club.invite_code}`));
     }
-    for (const club of data.clubs) {
-      const card = document.createElement('article');
-      card.className = 'club-card';
-      card.append(createTextElement('h3', '', club.name));
-      card.append(
-        createTextElement(
-          'p',
-          '',
-          `Instructor: ${club.instructor_username} · Club ID: ${club.id}`,
-        ),
-      );
-      if (club.invite_code) {
-        card.append(
-          createTextElement('p', '', `Invite code: ${club.invite_code}`),
-        );
-      }
-      const links = document.createElement('p');
-      const clubLinks = [
-        ['Calendar', '/calendar'],
-        ['Lesson plans', '/lesson-plans'],
-      ];
-      if (club.club_role === 'instructor') {
-        clubLinks.push(['Members', '/members']);
-      }
-      clubLinks.forEach(([label, href], index) => {
-        if (index) links.append(document.createTextNode(' · '));
-        const link = createTextElement('a', '', label);
-        link.href = href;
-        links.append(link);
-      });
-      card.append(links);
-      container.append(card);
+    const links = document.createElement('p');
+    const clubLinks = [
+      ['Open club', `/clubs/${club.id}`],
+      ['Club calendar', `/clubs/${club.id}/calendar`],
+    ];
+    if (club.can_view_plans) {
+      clubLinks.push(['Lesson plans', `/lesson-plans?club_id=${club.id}`]);
     }
-  } catch (error) {
-    message.textContent = error.message || 'Could not load club information.';
+    if (club.club_role === 'instructor') {
+      clubLinks.push(['Members', '/members']);
+    }
+    clubLinks.forEach(([label, href], index) => {
+      if (index) links.append(document.createTextNode(' · '));
+      const link = createTextElement('a', '', label);
+      link.href = href;
+      links.append(link);
+    });
+    card.append(links);
+    if (homePage.dataset.accountMode === 'student') {
+      appendLeaveClubButton(card, club);
+    }
+    container.append(card);
   }
 }
 
-async function loadCalendarPage(homePage) {
+function appendLeaveClubButton(container, club) {
+  if (club.is_owner) return;
+  const button = createTextElement('button', '', 'Leave club');
+  button.type = 'button';
+  const message = createTextElement('p', 'form-message', '');
+  button.addEventListener('click', async () => {
+    if (!window.confirm(
+      `Leave ${club.name}? Your club-specific feedback and contributions will be deleted.`,
+    )) return;
+    button.disabled = true;
+    message.textContent = 'Leaving club...';
+    try {
+      await apiRequest(`/api/student/clubs/${club.id}`, { method: 'DELETE' });
+      window.location.assign('/club');
+    } catch (error) {
+      message.textContent = error.message || 'Could not leave this club.';
+      button.disabled = false;
+    }
+  });
+  container.append(button, message);
+}
+
+async function loadClubDetail(homePage, clubId, clubs) {
+  const container = homePage.querySelector('[data-club-detail-content]');
+  const message = homePage.querySelector('[data-club-detail-message]');
+  const heading = homePage.querySelector('[data-club-detail-name]');
+  const club = clubs.find((item) => item.id === clubId);
+  container.replaceChildren();
+  if (!club) {
+    heading.textContent = 'Club';
+    message.textContent = 'This club is not available to your account.';
+    return;
+  }
+
+  heading.textContent = club.name;
+  homePage.querySelector('[data-page-title]').textContent = club.name;
+  message.textContent = '';
+  const details = [
+    createTextElement('p', '', `Instructor: ${club.instructor_username}`),
+    createTextElement('p', '', `Your role: ${club.club_role}`),
+  ];
+  if (club.club_role !== 'instructor') {
+    details.push(
+      createTextElement('p', '', `Your rank: ${club.grade || 'Not set'}`),
+    );
+  }
+  container.append(...details);
+  if (club.invite_code) {
+    container.append(createTextElement('p', '', `Invite code: ${club.invite_code}`));
+  }
+
+  const links = document.createElement('p');
+  const clubLinks = [
+    ["Open this club's calendar", `/clubs/${club.id}/calendar`],
+  ];
+  if (club.can_view_plans) {
+    clubLinks.push(['Lesson plans', `/lesson-plans?club_id=${club.id}`]);
+  }
+  if (club.club_role === 'instructor') {
+    clubLinks.push(['Manage members', '/members']);
+  }
+  clubLinks.forEach(([label, href], index) => {
+    if (index) links.append(document.createTextNode(' · '));
+    const link = createTextElement('a', '', label);
+    link.href = href;
+    links.append(link);
+  });
+  container.append(links);
+  const backLink = createTextElement('a', '', 'All clubs');
+  backLink.href = '/club';
+  container.append(backLink);
+  if (homePage.dataset.accountMode === 'student') {
+    appendLeaveClubButton(container, club);
+  }
+}
+
+async function loadCalendarPage(homePage, scopedClubId, clubs) {
   const container = homePage.querySelector('[data-calendar-content]');
-  const clubSelect = homePage.querySelector('[data-calendar-club]');
+  const filters = homePage.querySelector('[data-calendar-filters]');
   const monthLabel = homePage.querySelector('[data-calendar-month]');
   const previousButton = homePage.querySelector('[data-calendar-previous]');
   const nextButton = homePage.querySelector('[data-calendar-next]');
+  const calendarDescription = homePage.querySelector('[data-calendar-description]');
+  const clubPageLink = homePage.querySelector('[data-calendar-club-link]');
   const addButton = homePage.querySelector('[data-calendar-add-event]');
   const form = homePage.querySelector('[data-calendar-event-form]');
   const formDialog = homePage.querySelector('[data-calendar-form-dialog]');
@@ -439,6 +716,8 @@ async function loadCalendarPage(homePage) {
   const saveButton = homePage.querySelector('[data-calendar-save]');
   const eventScopeLabel = homePage.querySelector('[data-calendar-event-scope-label]');
   const eventScopeSelect = homePage.querySelector('[data-calendar-event-scope]');
+  const eventClubLabel = homePage.querySelector('[data-calendar-event-club-label]');
+  const eventClubSelect = homePage.querySelector('[data-calendar-event-club]');
   const eventTitle = homePage.querySelector('[data-calendar-event-title]');
   const eventTypeLabel = homePage.querySelector('[data-calendar-event-type]');
   const eventTime = homePage.querySelector('[data-calendar-event-time]');
@@ -447,21 +726,43 @@ async function loadCalendarPage(homePage) {
   const eventMessage = homePage.querySelector('[data-calendar-event-message]');
   const editEventButton = homePage.querySelector('[data-calendar-edit-event]');
   const deleteEventButton = homePage.querySelector('[data-calendar-delete-event]');
+  const scopedClub = scopedClubId
+    ? clubs.find((club) => club.id === scopedClubId)
+    : null;
+  if (scopedClubId && !scopedClub) {
+    addButton.hidden = true;
+    container.replaceChildren(
+      createTextElement('p', 'form-message', 'This club is not available to your account.'),
+    );
+    return;
+  }
   const state = {
-    clubs: [],
-    clubId: null,
+    clubs: scopedClub ? [scopedClub] : clubs,
+    manageableClubs: (scopedClub ? [scopedClub] : clubs).filter(
+      (club) => club.club_role === 'instructor',
+    ),
+    scopedClubId: scopedClub ? scopedClub.id : null,
+    visibleClubIds: new Set((scopedClub ? [scopedClub] : clubs).map((club) => club.id)),
+    includePersonal: !scopedClub,
     currentMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
     events: [],
     selectedEvent: null,
+    editingEvent: null,
   };
 
-  function selectedClub() {
-    return state.clubs.find((club) => club.id === state.clubId);
+  function canManageClubEvents(clubId) {
+    const club = state.clubs.find(
+      (item) => item.id === (clubId || state.scopedClubId),
+    );
+    return Boolean(club && club.club_role === 'instructor');
   }
 
-  function canManageClubEvents() {
-    const club = selectedClub();
-    return Boolean(club && club.club_role === 'instructor');
+  function selectedTargetClubId() {
+    if (state.editingEvent && state.editingEvent.event_type === 'club') {
+      return state.editingEvent.club_id;
+    }
+    if (state.scopedClubId) return state.scopedClubId;
+    return Number(eventClubSelect.value) || null;
   }
 
   function dateKey(date) {
@@ -478,10 +779,25 @@ async function loadCalendarPage(homePage) {
 
   function openEventForm(eventToEdit, selectedDate) {
     form.reset();
+    state.editingEvent = eventToEdit || null;
     form.elements.namedItem('event_id').value = eventToEdit ? eventToEdit.id : '';
-    eventScopeLabel.hidden = !canManageClubEvents();
-    eventScopeSelect.disabled = Boolean(eventToEdit);
-    eventScopeSelect.value = eventToEdit ? eventToEdit.event_type : 'personal';
+    eventScopeLabel.hidden =
+      Boolean(state.scopedClubId || !state.manageableClubs.length || eventToEdit);
+    eventScopeSelect.disabled = Boolean(state.scopedClubId || eventToEdit);
+    eventScopeSelect.value = eventToEdit
+      ? eventToEdit.event_type
+      : state.scopedClubId
+        ? 'club'
+        : 'personal';
+    eventClubSelect.value = String(
+      eventToEdit && eventToEdit.event_type === 'club'
+        ? eventToEdit.club_id
+        : state.scopedClubId || state.manageableClubs[0]?.id || '',
+    );
+    eventClubLabel.hidden =
+      Boolean(state.scopedClubId || eventToEdit)
+      || eventScopeSelect.value !== 'club'
+      || state.manageableClubs.length < 2;
     if (eventToEdit) {
       form.elements.namedItem('title').value = eventToEdit.title;
       form.elements.namedItem('starts_at').value = eventToEdit.starts_at.slice(0, 16);
@@ -520,9 +836,7 @@ async function loadCalendarPage(homePage) {
   }
 
   function renderMonth() {
-    const club = selectedClub();
     container.replaceChildren();
-    clubSelect.closest('label').hidden = state.clubs.length === 0;
 
     const year = state.currentMonth.getFullYear();
     const month = state.currentMonth.getMonth();
@@ -530,7 +844,9 @@ async function loadCalendarPage(homePage) {
       month: 'long',
       year: 'numeric',
     });
-    addButton.hidden = false;
+    addButton.hidden = Boolean(
+      state.scopedClubId && !canManageClubEvents(state.scopedClubId),
+    );
 
     const grid = document.createElement('div');
     grid.className = 'calendar-grid';
@@ -558,13 +874,21 @@ async function loadCalendarPage(homePage) {
       );
       dayButton.type = 'button';
       dayButton.setAttribute('aria-label', `Add event on ${dayKey}`);
+      dayButton.disabled = Boolean(
+        state.scopedClubId && !canManageClubEvents(state.scopedClubId),
+      );
       dayButton.addEventListener('click', () => {
         state.currentMonth = new Date(cellDate.getFullYear(), cellDate.getMonth(), 1);
         renderMonth();
         openEventForm(null, dayKey);
       });
       cell.append(dayButton);
-      const dayEvents = state.events.filter((event) => eventDateRangeContains(event, dayKey));
+      const dayEvents = state.events.filter((event) => {
+        const visible = event.event_type === 'personal'
+          ? state.includePersonal
+          : state.visibleClubIds.has(event.club_id);
+        return visible && eventDateRangeContains(event, dayKey);
+      });
       if (dayEvents.length) cell.classList.add('calendar-day-has-event');
       for (const calendarEvent of dayEvents) {
         const eventButton = document.createElement('button');
@@ -593,7 +917,8 @@ async function loadCalendarPage(homePage) {
           calendarEvent.event_type === 'personal' ? 'Personal · ' : '';
         eventButton.append(createTextElement('small', '', `${eventType}${timeLabel}`));
         const canManage =
-          calendarEvent.event_type === 'personal' || canManageClubEvents();
+          calendarEvent.event_type === 'personal'
+          || canManageClubEvents(calendarEvent.club_id);
         eventButton.addEventListener('click', () =>
           showEventDetails(calendarEvent, canManage),
         );
@@ -604,30 +929,74 @@ async function loadCalendarPage(homePage) {
     container.append(grid);
   }
 
+  function addCalendarFilter(labelText, checked, onChange) {
+    const label = document.createElement('label');
+    label.className = 'calendar-filter';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = checked;
+    checkbox.addEventListener('change', () => onChange(checkbox.checked));
+    label.append(checkbox, document.createTextNode(labelText));
+    filters.append(label);
+  }
+
+  function renderCalendarFilters() {
+    filters.replaceChildren();
+    filters.hidden = Boolean(state.scopedClubId);
+    if (state.scopedClubId) return;
+    addCalendarFilter('Personal events', state.includePersonal, (checked) => {
+      state.includePersonal = checked;
+      renderMonth();
+    });
+    for (const club of state.clubs) {
+      addCalendarFilter(club.name, state.visibleClubIds.has(club.id), (checked) => {
+        if (checked) {
+          state.visibleClubIds.add(club.id);
+        } else {
+          state.visibleClubIds.delete(club.id);
+        }
+        renderMonth();
+      });
+    }
+  }
+
   async function loadEvents() {
-    const club = selectedClub();
     const errors = [];
-    async function loadEventType(path, label, eventType) {
+    async function loadEventType(path, label, eventType, clubId) {
       try {
         const result = await apiRequest(path);
         if (!Array.isArray(result.events)) {
           throw new Error(`The ${label.toLowerCase()} events response was invalid.`);
         }
-        return result.events.map((event) => ({ ...event, event_type: eventType }));
+        return result.events.map((event) => ({
+          ...event,
+          event_type: eventType,
+          ...(clubId ? { club_id: clubId } : {}),
+        }));
       } catch (error) {
         errors.push(`${label}: ${error.message || 'Could not load events.'}`);
         return [];
       }
     }
 
-    const requests = [
-      loadEventType('/api/personal-events', 'Personal events', 'personal'),
-      club
-        ? loadEventType(`/api/clubs/${club.id}/events`, 'Club events', 'club')
-        : Promise.resolve([]),
-    ];
-    const [personalEvents, clubEvents] = await Promise.all(requests);
-    state.events = [...clubEvents, ...personalEvents];
+    const requests = [];
+    if (!state.scopedClubId) {
+      requests.push(
+        loadEventType('/api/personal-events', 'Personal events', 'personal'),
+      );
+    }
+    for (const club of state.clubs) {
+      requests.push(
+        loadEventType(
+          `/api/clubs/${club.id}/events`,
+          `${club.name} events`,
+          'club',
+          club.id,
+        ),
+      );
+    }
+    const eventGroups = await Promise.all(requests);
+    state.events = [].concat(...eventGroups);
     renderMonth();
     if (errors.length) {
       container.prepend(createTextElement('p', 'form-message', errors.join(' ')));
@@ -636,19 +1005,26 @@ async function loadCalendarPage(homePage) {
 
   function resetEventForm() {
     form.reset();
+    state.editingEvent = null;
     form.elements.namedItem('event_id').value = '';
     formHeading.textContent = 'Add event';
     saveButton.textContent = 'Save event';
     formMessage.textContent = '';
-    eventScopeSelect.disabled = false;
-    eventScopeSelect.value = 'personal';
-    eventScopeLabel.hidden = !canManageClubEvents();
+    eventScopeSelect.disabled = Boolean(state.scopedClubId);
+    eventScopeSelect.value = state.scopedClubId ? 'club' : 'personal';
+    eventScopeLabel.hidden =
+      Boolean(state.scopedClubId || !state.manageableClubs.length);
+    eventClubLabel.hidden =
+      Boolean(state.scopedClubId)
+      || eventScopeSelect.value !== 'club'
+      || state.manageableClubs.length < 2;
   }
 
-  clubSelect.addEventListener('change', async () => {
-    state.clubId = clubSelect.value ? Number(clubSelect.value) : null;
-    resetEventForm();
-    await loadEvents();
+  eventScopeSelect.addEventListener('change', () => {
+    eventClubLabel.hidden =
+      Boolean(state.scopedClubId || state.editingEvent)
+      || eventScopeSelect.value !== 'club'
+      || state.manageableClubs.length < 2;
   });
   previousButton.addEventListener('click', () => {
     state.currentMonth = new Date(
@@ -681,7 +1057,6 @@ async function loadCalendarPage(homePage) {
     if (eventToEdit) openEventForm(eventToEdit);
   });
   deleteEventButton.addEventListener('click', async () => {
-    const club = selectedClub();
     const calendarEvent = state.selectedEvent;
     if (!calendarEvent || !window.confirm(`Delete "${calendarEvent.title}"?`)) return;
     deleteEventButton.disabled = true;
@@ -690,7 +1065,7 @@ async function loadCalendarPage(homePage) {
       const eventPath =
         calendarEvent.event_type === 'personal'
           ? `/api/personal-events/${calendarEvent.id}`
-          : `/api/clubs/${club.id}/events/${calendarEvent.id}`;
+          : `/api/clubs/${calendarEvent.club_id}/events/${calendarEvent.id}`;
       await apiRequest(eventPath, { method: 'DELETE' });
       eventDialog.close();
       await loadEvents();
@@ -702,9 +1077,16 @@ async function loadCalendarPage(homePage) {
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const club = selectedClub();
-    const eventType = eventScopeSelect.value;
-    if (eventType === 'club' && !canManageClubEvents()) return;
+    const eventType = state.scopedClubId
+      ? 'club'
+      : state.editingEvent
+        ? state.editingEvent.event_type
+        : eventScopeSelect.value;
+    const targetClubId = eventType === 'club' ? selectedTargetClubId() : null;
+    if (eventType === 'club' && !canManageClubEvents(targetClubId)) {
+      formMessage.textContent = "Only this club's instructors can add club events.";
+      return;
+    }
     const formData = new FormData(form);
     const eventId = formData.get('event_id');
     const payload = Object.fromEntries(formData.entries());
@@ -716,7 +1098,7 @@ async function loadCalendarPage(homePage) {
       const eventPath =
         eventType === 'personal'
           ? '/api/personal-events'
-          : `/api/clubs/${club.id}/events`;
+          : `/api/clubs/${targetClubId}/events`;
       await apiRequest(
         `${eventPath}${eventId ? `/${eventId}` : ''}`,
         {
@@ -735,17 +1117,21 @@ async function loadCalendarPage(homePage) {
   });
 
   try {
-    const { clubs } = await apiRequest('/api/my-clubs');
-    state.clubs = clubs;
-    clubSelect.replaceChildren();
-    for (const club of clubs) {
+    eventClubSelect.replaceChildren();
+    for (const club of state.manageableClubs) {
       const option = document.createElement('option');
       option.value = club.id;
       option.textContent = club.name;
-      clubSelect.append(option);
+      eventClubSelect.append(option);
     }
-    state.clubId = clubs.length ? clubs[0].id : null;
-    clubSelect.disabled = clubs.length <= 1;
+    if (scopedClub) {
+      homePage.querySelector('[data-page-title]').textContent =
+        `${scopedClub.name} calendar`;
+      calendarDescription.textContent = `Events for ${scopedClub.name}.`;
+      clubPageLink.href = `/clubs/${scopedClub.id}`;
+      clubPageLink.hidden = false;
+    }
+    renderCalendarFilters();
     await loadEvents();
   } catch (error) {
     container.replaceChildren(
@@ -812,27 +1198,38 @@ function createLessonPlanForm(club, onSaved) {
   return form;
 }
 
-async function loadLessonPlansPage(homePage) {
+async function loadLessonPlansPage(homePage, clubs, canUpload) {
   const container = homePage.querySelector('[data-lesson-plans-content]');
   container.replaceChildren();
   try {
-    const { clubs } = await apiRequest('/api/my-clubs');
     if (!clubs.length) {
       container.append(createTextElement('p', 'empty-state', 'Join a club to access its plans.'));
       return;
     }
-    for (const club of clubs) {
+    const selectedClubId = new URLSearchParams(window.location.search).get('club_id');
+    let accessibleClubs = clubs.filter((club) => club.can_view_plans);
+    if (selectedClubId) {
+      accessibleClubs = accessibleClubs.filter(
+        (club) => club.id === Number(selectedClubId),
+      );
+      if (!accessibleClubs.length) {
+        container.append(
+          createTextElement('p', 'form-message', 'You do not have lesson-plan access for this club.'),
+        );
+        return;
+      }
+    }
+    for (const club of accessibleClubs) {
       const section = document.createElement('section');
       section.className = 'club-panel';
       section.append(createTextElement('h3', '', club.name));
-      if (club.club_role === 'instructor') {
-        section.append(createLessonPlanForm(club, () => loadLessonPlansPage(homePage)));
-      } else if (!club.can_view_plans) {
+      if (canUpload && club.club_role === 'instructor') {
         section.append(
-          createTextElement('p', 'empty-state', 'Your instructor has not shared lesson plans with you.'),
+          createLessonPlanForm(
+            club,
+            () => loadLessonPlansPage(homePage, clubs, canUpload),
+          ),
         );
-        container.append(section);
-        continue;
       }
       try {
         const data = await apiRequest(`/api/clubs/${club.id}/lesson-plans`);
@@ -859,6 +1256,469 @@ async function loadLessonPlansPage(homePage) {
   } catch (error) {
     container.append(
       createTextElement('p', 'form-message', error.message || 'Could not load lesson plans.'),
+    );
+  }
+}
+
+const studentTrackerConfig = {
+  training: {
+    endpoint: '/api/student/trackers/training',
+    valueLabel: 'minutes',
+    fields: [
+      { name: 'entry_date', label: 'Date', type: 'date', required: true },
+      { name: 'title', label: 'Session', type: 'text', required: true },
+      {
+        name: 'tag',
+        label: 'Training type',
+        type: 'select',
+        options: [
+          ['karate', 'Karate'],
+          ['strength', 'Strength'],
+          ['conditioning', 'Conditioning'],
+          ['mobility', 'Mobility'],
+          ['other', 'Other'],
+        ],
+      },
+      {
+        name: 'value',
+        label: 'Duration (minutes)',
+        type: 'number',
+        min: 1,
+        max: 720,
+        required: true,
+      },
+      { name: 'details', label: 'Notes', type: 'textarea' },
+    ],
+  },
+  kumite: {
+    endpoint: '/api/student/trackers/kumite',
+    valueLabel: 'rounds',
+    fields: [
+      { name: 'entry_date', label: 'Date', type: 'date', required: true },
+      { name: 'title', label: 'Practice session', type: 'text', required: true },
+      {
+        name: 'tag',
+        label: 'Focus',
+        type: 'select',
+        options: [
+          ['distance', 'Distance'],
+          ['timing', 'Timing'],
+          ['defense', 'Defense'],
+          ['combinations', 'Combinations'],
+          ['other', 'Other'],
+        ],
+      },
+      {
+        name: 'value',
+        label: 'Rounds',
+        type: 'number',
+        min: 1,
+        max: 100,
+        required: true,
+      },
+      { name: 'details', label: 'Notes', type: 'textarea' },
+    ],
+  },
+  'training-plan': {
+    endpoint: '/api/student/trackers/training-plan',
+    valueLabel: '',
+    fields: [
+      { name: 'entry_date', label: 'Week starting', type: 'date', required: true },
+      { name: 'title', label: 'Plan name', type: 'text', required: true },
+      {
+        name: 'tag',
+        label: 'Main goal',
+        type: 'select',
+        options: [
+          ['technique', 'Technique'],
+          ['conditioning', 'Conditioning'],
+          ['kata', 'Kata'],
+          ['kumite', 'Kumite'],
+          ['flexibility', 'Flexibility'],
+          ['other', 'Other'],
+        ],
+      },
+      { name: 'details', label: 'Weekly schedule and notes', type: 'textarea' },
+    ],
+  },
+};
+
+async function loadAppHome(homePage, user, clubs) {
+  if (user.role === 'instructor') {
+    const summary = homePage.querySelector('[data-instructor-home-summary]');
+    if (!clubs.length) {
+      summary.textContent =
+        'You have not created a club yet. Set one up from your instructor dashboard.';
+      return;
+    }
+    const data = await apiRequest('/api/instructor/club');
+    summary.textContent =
+      `${data.club.name} · ${data.club.members.length} members. ` +
+      'Use this workspace to manage your club, calendar, lesson plans, and student feedback.';
+    return;
+  }
+
+  const summary = homePage.querySelector('[data-personal-home-summary]');
+  const categories = Object.keys(studentTrackerConfig);
+  const results = await Promise.all(
+    categories.map((category) =>
+      apiRequest(studentTrackerConfig[category].endpoint),
+    ),
+  );
+  const labels = {
+    training: 'training sessions',
+    kumite: 'kumite logs',
+    'training-plan': 'training plans',
+  };
+  summary.textContent = results
+    .map((result, index) => `${result.entries.length} ${labels[categories[index]]}`)
+    .join(' · ');
+}
+
+function createTrackerField(field) {
+  const label = document.createElement('label');
+  label.className = 'tracker-field';
+  label.append(document.createTextNode(field.label));
+  let input;
+  if (field.type === 'textarea') {
+    input = document.createElement('textarea');
+  } else if (field.type === 'select') {
+    input = document.createElement('select');
+    for (const [value, text] of field.options) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      input.append(option);
+    }
+  } else {
+    input = document.createElement('input');
+    input.type = field.type;
+  }
+  input.name = field.name;
+  input.required = Boolean(field.required);
+  if (field.min !== undefined) input.min = field.min;
+  if (field.max !== undefined) input.max = field.max;
+  if (field.name === 'title') input.maxLength = 120;
+  if (field.name === 'details') input.maxLength = 2000;
+  label.append(input);
+  return { label, input };
+}
+
+function renderTrackerEntries(container, entries, config, reload, form) {
+  container.replaceChildren();
+  if (!entries.length) {
+    container.append(createTextElement('p', 'empty-state', 'No entries yet.'));
+    return;
+  }
+  for (const entry of entries) {
+    const card = document.createElement('article');
+    card.className = 'tracker-entry';
+    card.append(createTextElement('h3', '', entry.title));
+    const value = config.valueLabel && entry.value
+      ? ` · ${entry.value} ${config.valueLabel}`
+      : '';
+    card.append(
+      createTextElement(
+        'p',
+        'tracker-meta',
+        `${entry.entry_date} · ${entry.tag}${value}`,
+      ),
+    );
+    if (entry.details) {
+      card.append(createTextElement('p', 'tracker-detail', entry.details));
+    }
+    const actions = document.createElement('div');
+    actions.className = 'tracker-actions';
+    const edit = createTextElement('button', 'secondary-button', 'Edit');
+    edit.type = 'button';
+    edit.addEventListener('click', () => {
+      form.dataset.entryId = entry.id;
+      for (const field of config.fields) {
+        form.elements.namedItem(field.name).value = entry[field.name] ?? '';
+      }
+      form.querySelector('[data-tracker-save]').textContent = 'Save changes';
+      form.querySelector('[data-tracker-cancel]').hidden = false;
+      form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const remove = createTextElement('button', 'secondary-button', 'Delete');
+    remove.type = 'button';
+    remove.addEventListener('click', async () => {
+      if (!window.confirm(`Delete "${entry.title}"?`)) return;
+      remove.disabled = true;
+      try {
+        await apiRequest(`${config.endpoint}/${entry.id}`, { method: 'DELETE' });
+        await reload();
+      } catch (error) {
+        window.alert(error.message || 'Could not delete this entry.');
+        remove.disabled = false;
+      }
+    });
+    actions.append(edit, remove);
+    card.append(actions);
+    container.append(card);
+  }
+}
+
+async function loadStudentTrackerPage(homePage, pageName) {
+  const category = pageName === 'training-plan' ? 'training-plan' : pageName;
+  const config = studentTrackerConfig[category];
+  const container = homePage.querySelector(
+    `[data-tracker-content="${category}"]`,
+  );
+  container.replaceChildren();
+  const form = document.createElement('form');
+  form.className = 'tracker-form';
+  const fieldGrid = document.createElement('div');
+  fieldGrid.className = 'tracker-form-grid';
+  for (const field of config.fields) {
+    const { label, input } = createTrackerField(field);
+    fieldGrid.append(label);
+    if (field.name === 'entry_date') {
+      const today = new Date();
+      input.value = [
+        today.getFullYear(),
+        String(today.getMonth() + 1).padStart(2, '0'),
+        String(today.getDate()).padStart(2, '0'),
+      ].join('-');
+    }
+  }
+  const message = createTextElement('p', 'form-message', '');
+  message.setAttribute('role', 'status');
+  const actions = document.createElement('div');
+  actions.className = 'tracker-actions';
+  const save = createTextElement('button', '', 'Save entry');
+  save.type = 'submit';
+  save.dataset.trackerSave = '';
+  const cancel = createTextElement('button', 'secondary-button', 'Cancel edit');
+  cancel.type = 'button';
+  cancel.dataset.trackerCancel = '';
+  cancel.hidden = true;
+  actions.append(save, cancel);
+  form.append(fieldGrid, message, actions);
+
+  const entriesContainer = document.createElement('div');
+  entriesContainer.className = 'tracker-list';
+  container.append(form, createTextElement('h3', '', 'Your entries'), entriesContainer);
+
+  async function reload() {
+    const data = await apiRequest(config.endpoint);
+    renderTrackerEntries(entriesContainer, data.entries, config, reload, form);
+  }
+
+  function resetForm() {
+    form.reset();
+    form.dataset.entryId = '';
+    const dateInput = form.elements.namedItem('entry_date');
+    const today = new Date();
+    dateInput.value = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, '0'),
+      String(today.getDate()).padStart(2, '0'),
+    ].join('-');
+    save.textContent = 'Save entry';
+    cancel.hidden = true;
+    message.textContent = '';
+  }
+
+  cancel.addEventListener('click', resetForm);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const formData = new FormData(form);
+    const payload = Object.fromEntries(formData.entries());
+    payload.value = Number(payload.value || 0);
+    const entryId = form.dataset.entryId;
+    save.disabled = true;
+    message.textContent = entryId ? 'Saving changes...' : 'Saving entry...';
+    try {
+      await apiRequest(
+        `${config.endpoint}${entryId ? `/${entryId}` : ''}`,
+        {
+          method: entryId ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
+      resetForm();
+      await reload();
+    } catch (error) {
+      message.textContent = error.message || 'Could not save this entry.';
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  try {
+    await reload();
+  } catch (error) {
+    entriesContainer.replaceChildren(
+      createTextElement('p', 'form-message', error.message || 'Could not load entries.'),
+    );
+  }
+}
+
+function appendFeedbackCard(container, feedback, isInstructor, onAcknowledge) {
+  const card = document.createElement('article');
+  card.className = 'tracker-entry feedback-entry';
+  card.append(createTextElement('h3', '', isInstructor
+    ? feedback.student_username
+    : feedback.club_name));
+  const meta = isInstructor
+    ? `Given ${feedback.created_at}${feedback.acknowledged_at
+      ? ` · Acknowledged ${feedback.acknowledged_at}`
+      : ' · Awaiting acknowledgement'}`
+    : `From ${feedback.instructor_username} · ${feedback.created_at}`;
+  card.append(createTextElement('p', 'tracker-meta', meta));
+  if (!isInstructor) {
+    card.append(
+      createTextElement(
+        'p',
+        'tracker-meta',
+        feedback.acknowledged_at
+          ? `You acknowledged receipt on ${feedback.acknowledged_at}.`
+          : 'Awaiting your acknowledgement.',
+      ),
+    );
+  }
+  card.append(createTextElement('p', 'tracker-detail', feedback.feedback));
+  if (feedback.work_on) {
+    card.append(createTextElement('h4', '', 'Work on'));
+    card.append(createTextElement('p', 'tracker-detail', feedback.work_on));
+  }
+  if (!isInstructor && !feedback.acknowledged_at) {
+    const acknowledge = createTextElement(
+      'button',
+      '',
+      "I've received this feedback",
+    );
+    acknowledge.type = 'button';
+    acknowledge.addEventListener('click', () => onAcknowledge(feedback.id, acknowledge));
+    card.append(acknowledge);
+  }
+  container.append(card);
+}
+
+async function loadFeedbackPage(homePage, user) {
+  const heading = homePage.querySelector('[data-feedback-heading]');
+  const description = homePage.querySelector('[data-feedback-description]');
+  const container = homePage.querySelector('[data-feedback-content]');
+  const isInstructor = user.role === 'instructor';
+  homePage.querySelector('[data-page-title]').textContent =
+    isInstructor ? 'Student feedback' : 'Personal feedback';
+  homePage.querySelector('[data-page-kicker]').textContent =
+    isInstructor ? 'CLUB FEEDBACK' : 'COACH REVIEW';
+  heading.textContent = isInstructor ? 'Student feedback' : 'Personal feedback';
+  description.textContent = isInstructor
+    ? 'Give individual students clear feedback and specific areas to work on.'
+    : 'Review instructor feedback and acknowledge when you have received it.';
+  container.replaceChildren();
+  try {
+    const data = await apiRequest('/api/feedback');
+    if (isInstructor) {
+      if (!data.club) {
+        container.append(
+          createTextElement(
+            'p',
+            'empty-state',
+            'Create a club from your instructor dashboard to give student feedback.',
+          ),
+        );
+        return;
+      }
+      const form = document.createElement('form');
+      form.className = 'tracker-form';
+      const grid = document.createElement('div');
+      grid.className = 'tracker-form-grid';
+      const studentLabel = document.createElement('label');
+      studentLabel.className = 'tracker-field';
+      studentLabel.append(document.createTextNode('Student'));
+      const studentSelect = document.createElement('select');
+      studentSelect.name = 'student_id';
+      studentSelect.required = true;
+      for (const student of data.students) {
+        const option = document.createElement('option');
+        option.value = student.id;
+        option.textContent = student.username;
+        studentSelect.append(option);
+      }
+      studentLabel.append(studentSelect);
+      grid.append(studentLabel);
+      for (const [name, labelText, required] of [
+        ['feedback', 'Feedback', true],
+        ['work_on', 'What to work on', false],
+      ]) {
+        const label = document.createElement('label');
+        label.className = 'tracker-field';
+        label.append(document.createTextNode(labelText));
+        const input = document.createElement('textarea');
+        input.name = name;
+        input.maxLength = name === 'feedback' ? 3000 : 2000;
+        input.required = required;
+        label.append(input);
+        grid.append(label);
+      }
+      const message = createTextElement('p', 'form-message', '');
+      message.setAttribute('role', 'status');
+      const submit = createTextElement('button', '', 'Send feedback');
+      submit.type = 'submit';
+      submit.disabled = !data.students.length;
+      form.append(grid, message, submit);
+      if (!data.students.length) {
+        message.textContent = 'There are no students in this club yet.';
+      }
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        submit.disabled = true;
+        const payload = Object.fromEntries(new FormData(form).entries());
+        payload.student_id = Number(payload.student_id);
+        try {
+          await apiRequest(`/api/clubs/${data.club.id}/feedback`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          await loadFeedbackPage(homePage, user);
+        } catch (error) {
+          message.textContent = error.message || 'Could not send feedback.';
+          submit.disabled = false;
+        }
+      });
+      container.append(form, createTextElement('h3', '', 'Feedback sent'));
+      if (!data.feedback.length) {
+        container.append(createTextElement('p', 'empty-state', 'No feedback sent yet.'));
+      }
+      for (const item of data.feedback) {
+        appendFeedbackCard(container, item, true);
+      }
+      return;
+    }
+
+    if (!data.feedback.length) {
+      container.append(createTextElement('p', 'empty-state', 'You have no feedback yet.'));
+    }
+    for (const item of data.feedback) {
+      appendFeedbackCard(container, item, false, async (feedbackId, button) => {
+        button.disabled = true;
+        try {
+          await apiRequest(`/api/feedback/${feedbackId}/acknowledge`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          await loadFeedbackPage(homePage, user);
+        } catch (error) {
+          button.disabled = false;
+          description.textContent =
+            error.message || 'Could not acknowledge this feedback.';
+        }
+      });
+    }
+  } catch (error) {
+    container.replaceChildren(
+      createTextElement(
+        'p',
+        'form-message',
+        error.message || 'Could not load personal feedback.',
+      ),
     );
   }
 }
@@ -1016,6 +1876,10 @@ async function loadStudentClubs() {
   try {
     const data = await apiRequest('/api/student/clubs');
     clubList.replaceChildren();
+    const canViewPlans = data.clubs.some((club) => club.can_view_plans);
+    for (const link of document.querySelectorAll('[data-student-lesson-plan-nav]')) {
+      link.hidden = !canViewPlans;
+    }
     if (!data.clubs.length) {
       const emptyState = document.createElement('p');
       emptyState.className = 'empty-state';
@@ -1023,11 +1887,33 @@ async function loadStudentClubs() {
       clubList.append(emptyState);
     } else {
       for (const club of data.clubs) {
-        addClubCard(
-          clubList,
-          club.name,
-          `Instructor: ${club.instructor_username} · Club ID: ${club.id}`,
+        const card = document.createElement('article');
+        card.className = 'club-card';
+        const heading = document.createElement('h3');
+        const clubLink = createTextElement('a', '', club.name);
+        clubLink.href = `/clubs/${club.id}`;
+        heading.append(clubLink);
+        card.append(heading);
+        card.append(
+          createTextElement(
+            'p',
+            '',
+            `Instructor: ${club.instructor_username} · Your role: ${club.club_role}`,
+          ),
         );
+        const links = document.createElement('p');
+        const clubCalendarLink = createTextElement('a', '', 'Club calendar');
+        clubCalendarLink.href = `/clubs/${club.id}/calendar`;
+        links.append(clubCalendarLink);
+        if (club.can_view_plans) {
+          links.append(document.createTextNode(' · '));
+          const plansLink = createTextElement('a', '', 'Lesson plans');
+          plansLink.href = `/lesson-plans?club_id=${club.id}`;
+          links.append(plansLink);
+        }
+        card.append(links);
+        appendLeaveClubButton(card, club);
+        clubList.append(card);
       }
     }
     const updates = document.querySelector('[data-student-events]');
@@ -1058,7 +1944,7 @@ async function loadStudentClubs() {
       if (eventCount === 0 && !updates.querySelector('.form-message')) {
         updates.append(createTextElement('p', 'empty-state', 'No club updates yet.'));
       }
-      const calendarLink = createTextElement('a', '', 'View club calendar');
+      const calendarLink = createTextElement('a', '', 'View all calendar events');
       calendarLink.href = '/calendar';
       updates.append(calendarLink);
     }
@@ -1083,6 +1969,10 @@ async function loadInstructorClub() {
     clubDetails.querySelector('[data-club-id]').textContent = data.club.id;
     clubDetails.querySelector('[data-club-name]').textContent = data.club.name;
     clubDetails.querySelector('[data-invite-code]').textContent = data.club.invite_code;
+    clubDetails.querySelector('[data-instructor-club-page]').href =
+      `/clubs/${data.club.id}`;
+    clubDetails.querySelector('[data-instructor-club-calendar]').href =
+      `/clubs/${data.club.id}/calendar`;
     const members = clubDetails.querySelector('[data-club-members]');
     members.replaceChildren();
     if (data.club.members.length === 0) {

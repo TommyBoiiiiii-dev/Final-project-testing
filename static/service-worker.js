@@ -1,4 +1,4 @@
-const CACHE_NAME = 'karate-club-shell-v16';
+const CACHE_NAME = 'karate-club-shell-v22';
 const APP_SHELL = [
   '/student/login',
   '/student/register',
@@ -7,7 +7,6 @@ const APP_SHELL = [
   '/static/styles.css',
   '/static/auth.js',
   '/static/phone-countries.json',
-  '/static/icon.svg',
   '/static/manifest.webmanifest',
 ];
 
