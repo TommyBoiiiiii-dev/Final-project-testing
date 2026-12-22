@@ -23,6 +23,7 @@
       <p class="intro">You are signed in to your student account.</p>
       <p class="account-id">Student ID <strong data-user-id>...</strong></p>
       <button type="button" data-switch-role="instructor" hidden>Switch to instructor view</button>
+      <p class="alternate-link"><a href="/">Personal training home</a> · <a href="/calendar">Club calendar</a> · <a href="/lesson-plans">Shared lesson plans</a></p>
       <section class="club-panel">
         <h2>Student profile</h2>
         <div class="profile-summary" data-profile-summary><p class="empty-state">Loading your profile...</p></div>
@@ -45,6 +46,10 @@
           <button type="submit">Join a club</button>
         </form>
         <div class="club-list" data-student-clubs><p class="empty-state">Loading your clubs...</p></div>
+      </section>
+      <section class="club-panel">
+        <h2>Club updates</h2>
+        <div data-student-events><p class="empty-state">Loading club events...</p></div>
       </section>
       <button type="button" data-sign-out>Sign out</button>
     </section>

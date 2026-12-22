@@ -14,6 +14,10 @@ class ClubTests(unittest.TestCase):
         self.database_patches = [
             patch.object(nutrition_app, "LOGIN_DB_PATH", temp_path / "login.db"),
             patch.object(nutrition_app, "CLUBS_DB_PATH", temp_path / "clubs.db"),
+            patch.object(nutrition_app, "MEMBERS_DB_PATH", temp_path / "members.db"),
+            patch.object(
+                nutrition_app, "LESSON_PLANS_DB_PATH", temp_path / "lesson_plans.db"
+            ),
         ]
         for database_patch in self.database_patches:
             database_patch.start()
@@ -47,6 +51,15 @@ class ClubTests(unittest.TestCase):
             nutrition_app.list_student_clubs(self.student["id"])[0]["name"],
             "Northside Karate",
         )
+        member = nutrition_app.get_club_members(club["id"])[0]
+        self.assertEqual(member["club_role"], "student")
+        self.assertEqual(member["grade"], "10th Kyu")
+        self.assertFalse(member["can_view_plans"])
+        self.assertFalse(
+            nutrition_app.get_club_access(self.student["id"], club["id"])[
+                "can_view_plans"
+            ]
+        )
 
         with nutrition_app.get_connection(nutrition_app.LOGIN_DB_PATH) as connection:
             login_tables = {
@@ -62,10 +75,18 @@ class ClubTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type = 'table'"
                 )
             }
+        with nutrition_app.get_connection(nutrition_app.MEMBERS_DB_PATH) as connection:
+            member_tables = {
+                row["name"]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
         self.assertIn("users", login_tables)
         self.assertNotIn("clubs", login_tables)
         self.assertIn("clubs", club_tables)
-        self.assertIn("memberships", club_tables)
+        self.assertNotIn("memberships", club_tables)
+        self.assertIn("memberships", member_tables)
         self.assertNotIn("users", club_tables)
 
     def test_one_instructor_can_only_create_one_club(self):

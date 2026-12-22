@@ -1,3 +1,6 @@
 login.db
 clubs.db
+members.db
+lesson_plans.db
+lesson-plan-files/
 __pycache__/

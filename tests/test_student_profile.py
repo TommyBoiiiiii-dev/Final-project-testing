@@ -14,6 +14,10 @@ class StudentProfileTests(unittest.TestCase):
         self.database_patches = [
             patch.object(nutrition_app, "LOGIN_DB_PATH", temp_path / "login.db"),
             patch.object(nutrition_app, "CLUBS_DB_PATH", temp_path / "clubs.db"),
+            patch.object(nutrition_app, "MEMBERS_DB_PATH", temp_path / "members.db"),
+            patch.object(
+                nutrition_app, "LESSON_PLANS_DB_PATH", temp_path / "lesson_plans.db"
+            ),
         ]
         for database_patch in self.database_patches:
             database_patch.start()

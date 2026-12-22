@@ -25,6 +25,10 @@ class RegistrationRouteTests(unittest.TestCase):
         self.database_patches = [
             patch.object(nutrition_app, "LOGIN_DB_PATH", temp_path / "login.db"),
             patch.object(nutrition_app, "CLUBS_DB_PATH", temp_path / "clubs.db"),
+            patch.object(nutrition_app, "MEMBERS_DB_PATH", temp_path / "members.db"),
+            patch.object(
+                nutrition_app, "LESSON_PLANS_DB_PATH", temp_path / "lesson_plans.db"
+            ),
         ]
         for database_patch in self.database_patches:
             database_patch.start()
@@ -113,7 +117,7 @@ class RegistrationRouteTests(unittest.TestCase):
         )
         self.assertEqual(status, 403)
 
-    def test_dual_role_instructor_can_switch_to_student_view(self):
+    def test_instructor_can_switch_to_personal_student_view(self):
         instructor_client = self.client()
         status, result = self.request(
             instructor_client,
@@ -121,7 +125,6 @@ class RegistrationRouteTests(unittest.TestCase):
             {
                 "username": "student instructor",
                 "password": "instructor-password-123",
-                "also_student": True,
             },
         )
         self.assertEqual(status, 201)

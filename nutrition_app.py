@@ -1,31 +1,62 @@
 import argparse
 import csv
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
+from email import policy
+from email.parser import BytesParser
 import getpass
 import hashlib
 import hmac
+import io
 import json
 import re
 import secrets
 import sqlite3
 import socket
 import time
+import uuid
+import zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 
 ROOT = Path(__file__).parent
 LOGIN_DB_PATH = ROOT / "login.db"
 CLUBS_DB_PATH = ROOT / "clubs.db"
+MEMBERS_DB_PATH = ROOT / "members.db"
+LESSON_PLANS_DB_PATH = ROOT / "lesson_plans.db"
+LESSON_PLAN_DIR = ROOT / "lesson-plan-files"
 STATIC_DIR = ROOT / "static"
+KARATE_GRADES = (
+    "10th Kyu",
+    "9th Kyu",
+    "8th Kyu",
+    "7th Kyu",
+    "6th Kyu",
+    "5th Kyu",
+    "4th Kyu",
+    "3rd Kyu",
+    "2nd Kyu",
+    "1st Kyu",
+    "1st Dan",
+    "2nd Dan",
+    "3rd Dan",
+    "4th Dan",
+    "5th Dan",
+    "6th Dan",
+    "7th Dan",
+    "8th Dan",
+    "9th Dan",
+    "10th Dan",
+)
 KATA_DATA_PATH = STATIC_DIR / "data" / "jka_shotokan_katas_complete.csv"
 TECHNIQUE_DATA_PATH = STATIC_DIR / "data" / "jka_all_techniques.csv"
 SESSION_COOKIE = "karate_session"
 SESSION_LIFETIME = 7 * 24 * 60 * 60
 MAX_REQUEST_BYTES = 16_384
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._ -]{3,32}\Z")
 EMAIL_PATTERN = re.compile(
     r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@"
@@ -169,18 +200,184 @@ def init_database():
             )
         """)
         connection.execute("""
+            CREATE TABLE IF NOT EXISTS club_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                club_id INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                starts_at TEXT NOT NULL,
+                ends_at TEXT NOT NULL,
+                location TEXT NOT NULL DEFAULT '',
+                created_by INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS personal_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                starts_at TEXT NOT NULL,
+                ends_at TEXT NOT NULL,
+                location TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS club_events_schedule "
+            "ON club_events(club_id, starts_at)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS personal_events_schedule "
+            "ON personal_events(owner_id, starts_at)"
+        )
+    with get_connection(MEMBERS_DB_PATH) as connection:
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS memberships (
                 student_id INTEGER NOT NULL,
-                club_id INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+                club_id INTEGER NOT NULL,
                 joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                club_role TEXT NOT NULL DEFAULT 'student'
+                    CHECK (club_role IN ('student', 'coach', 'instructor')),
+                grade TEXT NOT NULL DEFAULT '10th Kyu',
+                can_view_plans INTEGER NOT NULL DEFAULT 0
+                    CHECK (can_view_plans IN (0, 1)),
                 PRIMARY KEY (student_id, club_id)
             )
+        """)
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS memberships_club "
+            "ON memberships(club_id, joined_at, student_id)"
+        )
+    with get_connection(LESSON_PLANS_DB_PATH) as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS lesson_plans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                club_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                original_filename TEXT NOT NULL,
+                storage_key TEXT NOT NULL UNIQUE,
+                media_type TEXT NOT NULL,
+                created_by INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS lesson_plans_club "
+            "ON lesson_plans(club_id, created_at)"
+        )
+    migrate_legacy_club_data()
+    with get_connection(MEMBERS_DB_PATH) as connection:
+        connection.execute("""
+            UPDATE memberships
+            SET can_view_plans = CASE
+                WHEN club_role IN ('coach', 'instructor') THEN 1
+                ELSE 0
+            END
         """)
     with get_connection(LOGIN_DB_PATH) as connection:
         connection.execute("""
             INSERT OR IGNORE INTO user_roles (user_id, role)
             SELECT id, role FROM users
         """)
+        connection.execute("""
+            INSERT OR IGNORE INTO user_roles (user_id, role)
+            SELECT id, 'student' FROM users WHERE role = 'instructor'
+        """)
+
+
+def migrate_legacy_club_data():
+    with get_connection(CLUBS_DB_PATH) as connection:
+        tables = {
+            row["name"]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        memberships = []
+        if "memberships" in tables:
+            columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(memberships)")
+            }
+            optional_columns = {
+                "joined_at": "CURRENT_TIMESTAMP",
+                "club_role": "'student'",
+                "grade": "''",
+                "can_view_plans": "0",
+            }
+            selected_columns = [
+                column if column in columns else default
+                for column, default in optional_columns.items()
+            ]
+            memberships = connection.execute(
+                "SELECT student_id, club_id, "
+                + ", ".join(selected_columns)
+                + " FROM memberships"
+            ).fetchall()
+
+        lesson_plans = []
+        if "lesson_plans" in tables:
+            lesson_plans = connection.execute(
+                """
+                SELECT id, club_id, title, description, original_filename,
+                       storage_key, media_type, created_by, created_at
+                FROM lesson_plans
+                """
+            ).fetchall()
+
+    with get_connection(MEMBERS_DB_PATH) as connection:
+        connection.executemany(
+            """
+            INSERT OR IGNORE INTO memberships (
+                student_id, club_id, joined_at, club_role, grade, can_view_plans
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [tuple(membership) for membership in memberships],
+        )
+        for membership in memberships:
+            copied = connection.execute(
+                """
+                SELECT student_id, club_id, joined_at, club_role, grade, can_view_plans
+                FROM memberships WHERE student_id = ? AND club_id = ?
+                """,
+                (membership["student_id"], membership["club_id"]),
+            ).fetchone()
+            if copied is None or tuple(copied) != tuple(membership):
+                raise sqlite3.IntegrityError(
+                    "Could not verify a migrated club membership."
+                )
+        connection.execute("DROP TABLE IF EXISTS club_grades")
+
+    with get_connection(LESSON_PLANS_DB_PATH) as connection:
+        connection.executemany(
+            """
+            INSERT OR IGNORE INTO lesson_plans (
+                id, club_id, title, description, original_filename, storage_key,
+                media_type, created_by, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [tuple(plan) for plan in lesson_plans],
+        )
+        for plan in lesson_plans:
+            copied = connection.execute(
+                """
+                SELECT id, club_id, title, description, original_filename, storage_key,
+                       media_type, created_by, created_at
+                FROM lesson_plans WHERE id = ?
+                """,
+                (plan["id"],),
+            ).fetchone()
+            if copied is None or tuple(copied) != tuple(plan):
+                raise sqlite3.IntegrityError(
+                    "Could not verify a migrated lesson plan."
+                )
+
+    with get_connection(CLUBS_DB_PATH) as connection:
+        for table in ("memberships", "club_grades", "lesson_plans"):
+            if table in tables:
+                connection.execute(f"DROP TABLE {table}")
 
 
 def hash_password(password):
@@ -241,15 +438,18 @@ def create_user(username, password, role):
             "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
             (username, hash_password(password), role),
         )
-        connection.execute(
+        roles = [role]
+        if role == "instructor":
+            roles.append("student")
+        connection.executemany(
             "INSERT INTO user_roles (user_id, role) VALUES (?, ?)",
-            (cursor.lastrowid, role),
+            [(cursor.lastrowid, assigned_role) for assigned_role in roles],
         )
         return {
             "id": cursor.lastrowid,
             "username": username,
             "role": role,
-            "roles": [role],
+            "roles": sorted(roles),
         }
 
 
@@ -537,8 +737,10 @@ def get_instructor_club(instructor_id):
         ).fetchone()
         if club is None:
             return None
+    with get_connection(MEMBERS_DB_PATH) as connection:
         members = connection.execute(
-            "SELECT student_id, joined_at FROM memberships "
+            "SELECT student_id, joined_at, club_role, grade "
+            "FROM memberships "
             "WHERE club_id = ? ORDER BY joined_at, student_id",
             (club["id"],),
         ).fetchall()
@@ -564,6 +766,9 @@ def get_instructor_club(instructor_id):
                 "id": member["student_id"],
                 "username": member_accounts.get(member["student_id"], "Unknown student"),
                 "joined_at": member["joined_at"],
+                "club_role": member["club_role"],
+                "grade": member["grade"],
+                "can_view_plans": member["club_role"] in ("coach", "instructor"),
             }
             for member in members
         ],
@@ -572,15 +777,39 @@ def get_instructor_club(instructor_id):
 
 def list_student_clubs(student_id):
     with get_connection(CLUBS_DB_PATH) as connection:
-        clubs = connection.execute(
-            """
-            SELECT clubs.id, clubs.name, clubs.instructor_id, memberships.joined_at
-            FROM memberships JOIN clubs ON clubs.id = memberships.club_id
-            WHERE memberships.student_id = ?
-            ORDER BY memberships.joined_at, clubs.name
-            """,
-            (student_id,),
+        all_clubs = connection.execute(
+            "SELECT id, name, instructor_id, invite_code, created_at FROM clubs"
         ).fetchall()
+    with get_connection(MEMBERS_DB_PATH) as connection:
+        memberships = {
+            row["club_id"]: row
+            for row in connection.execute(
+                "SELECT club_id, joined_at, club_role "
+                "FROM memberships WHERE student_id = ?",
+                (student_id,),
+            )
+        }
+    clubs = []
+    for club in all_clubs:
+        membership = memberships.get(club["id"])
+        is_instructor = club["instructor_id"] == student_id
+        if membership is None and not is_instructor:
+            continue
+        clubs.append({
+            "id": club["id"],
+            "name": club["name"],
+            "instructor_id": club["instructor_id"],
+            "invite_code": club["invite_code"],
+            "joined_at": (
+                club["created_at"] if is_instructor else membership["joined_at"]
+            ),
+            "club_role": "instructor" if is_instructor else membership["club_role"],
+            "can_view_plans": (
+                is_instructor
+                or membership["club_role"] in ("coach", "instructor")
+            ),
+        })
+    clubs.sort(key=lambda club: (club["joined_at"], club["name"].casefold()))
     instructor_ids = list({club["instructor_id"] for club in clubs})
     instructors = {}
     if instructor_ids:
@@ -602,6 +831,9 @@ def list_student_clubs(student_id):
                 club["instructor_id"], "Unknown instructor"
             ),
             "joined_at": club["joined_at"],
+            "club_role": club["club_role"],
+            "can_view_plans": bool(club["can_view_plans"]),
+            "invite_code": club["invite_code"] if club["instructor_id"] == student_id else None,
         }
         for club in clubs
     ]
@@ -618,15 +850,463 @@ def join_club(student_id, invite_code):
         raise ValueError("Enter a valid instructor invite code.")
     with get_connection(CLUBS_DB_PATH) as connection:
         club = connection.execute(
-            "SELECT id, name FROM clubs WHERE invite_code = ?", (invite_code,)
+            "SELECT id, name, instructor_id FROM clubs WHERE invite_code = ?",
+            (invite_code,),
         ).fetchone()
         if club is None:
             raise ValueError("That invite code was not found.")
+        if club["instructor_id"] == student_id:
+            raise ValueError("You already manage this club.")
+    with get_connection(MEMBERS_DB_PATH) as connection:
         connection.execute(
-            "INSERT INTO memberships (student_id, club_id) VALUES (?, ?)",
+            """
+            INSERT INTO memberships (
+                student_id, club_id, club_role, grade, can_view_plans
+            ) VALUES (?, ?, 'student', '10th Kyu', 0)
+            """,
             (student_id, club["id"]),
         )
     return {"id": club["id"], "name": club["name"]}
+
+
+def get_club_access(user_id, club_id):
+    with get_connection(CLUBS_DB_PATH) as connection:
+        club = connection.execute(
+            "SELECT instructor_id FROM clubs WHERE id = ?", (club_id,)
+        ).fetchone()
+    if club is None:
+        return None
+    if club["instructor_id"] == user_id:
+        return {
+            "is_member": True,
+            "club_role": "instructor",
+            "can_view_plans": True,
+            "can_manage": True,
+        }
+    with get_connection(MEMBERS_DB_PATH) as connection:
+        membership = connection.execute(
+            """
+            SELECT club_role FROM memberships
+            WHERE student_id = ? AND club_id = ?
+            """,
+            (user_id, club_id),
+        ).fetchone()
+    if membership is None:
+        return {
+            "is_member": False,
+            "club_role": None,
+            "can_view_plans": False,
+            "can_manage": False,
+        }
+    return {
+        "is_member": True,
+        "club_role": membership["club_role"],
+        "can_view_plans": membership["club_role"] in ("coach", "instructor"),
+        "can_manage": membership["club_role"] == "instructor",
+    }
+
+
+def require_club_member(user_id, club_id):
+    access = get_club_access(user_id, club_id)
+    if access is None:
+        raise LookupError("That club was not found.")
+    if not access["is_member"]:
+        raise PermissionError("You are not a member of this club.")
+    return access
+
+
+def require_club_manager(user_id, club_id):
+    access = require_club_member(user_id, club_id)
+    if not access["can_manage"]:
+        raise PermissionError("Only this club's instructors can manage it.")
+    return access
+
+
+def get_club_members(club_id):
+    with get_connection(MEMBERS_DB_PATH) as connection:
+        members = connection.execute(
+            """
+            SELECT student_id, joined_at, club_role, grade
+            FROM memberships WHERE club_id = ?
+            ORDER BY joined_at, student_id
+            """,
+            (club_id,),
+        ).fetchall()
+    member_ids = [member["student_id"] for member in members]
+    accounts = {}
+    if member_ids:
+        placeholders = ", ".join("?" for _ in member_ids)
+        with get_connection(LOGIN_DB_PATH) as connection:
+            accounts = {
+                row["id"]: row["username"]
+                for row in connection.execute(
+                    f"SELECT id, username FROM users WHERE id IN ({placeholders})",
+                    member_ids,
+                )
+            }
+    return [
+        {
+            "id": member["student_id"],
+            "username": accounts.get(member["student_id"], "Unknown student"),
+            "joined_at": member["joined_at"],
+            "club_role": member["club_role"],
+            "grade": member["grade"],
+            "can_view_plans": member["club_role"] in ("coach", "instructor"),
+        }
+        for member in members
+    ]
+
+
+def get_karate_grades():
+    return list(KARATE_GRADES)
+
+
+def update_club_member_permissions(
+    instructor_id, club_id, student_id, club_role, grade=None
+):
+    require_club_manager(instructor_id, club_id)
+    if club_role not in ("student", "coach", "instructor"):
+        raise ValueError("Choose student, coach, or instructor permissions.")
+    if grade is not None:
+        if not isinstance(grade, str):
+            raise ValueError("Choose a valid karate rank.")
+        if grade not in KARATE_GRADES and grade != "":
+            with get_connection(MEMBERS_DB_PATH) as connection:
+                existing = connection.execute(
+                    "SELECT grade FROM memberships "
+                    "WHERE student_id = ? AND club_id = ?",
+                    (student_id, club_id),
+                ).fetchone()
+            if existing is None or existing["grade"] != grade:
+                raise ValueError("Choose a karate rank from the available options.")
+    with get_connection(MEMBERS_DB_PATH) as connection:
+        if grade is None:
+            result = connection.execute(
+                """
+                UPDATE memberships
+                SET club_role = ?, can_view_plans = ?
+                WHERE student_id = ? AND club_id = ?
+                """,
+                (
+                    club_role,
+                    int(club_role in ("coach", "instructor")),
+                    student_id,
+                    club_id,
+                ),
+            )
+        else:
+            result = connection.execute(
+                """
+                UPDATE memberships
+                SET club_role = ?, can_view_plans = ?, grade = ?
+                WHERE student_id = ? AND club_id = ?
+                """,
+                (
+                    club_role,
+                    int(club_role in ("coach", "instructor")),
+                    grade,
+                    student_id,
+                    club_id,
+                ),
+            )
+        if result.rowcount == 0:
+            raise LookupError("That member was not found in this club.")
+    return next(
+        member for member in get_club_members(club_id) if member["id"] == student_id
+    )
+
+
+def validate_club_event(payload):
+    title = payload.get("title")
+    if not isinstance(title, str):
+        raise ValueError("Enter an event title between 2 and 120 characters.")
+    title = " ".join(title.split())
+    if not 2 <= len(title) <= 120:
+        raise ValueError("Enter an event title between 2 and 120 characters.")
+
+    description = payload.get("description", "")
+    location = payload.get("location", "")
+    if not isinstance(description, str) or len(description) > 2000:
+        raise ValueError("Event details must be 2,000 characters or fewer.")
+    if not isinstance(location, str) or len(location) > 160:
+        raise ValueError("Event location must be 160 characters or fewer.")
+
+    starts_at = payload.get("starts_at")
+    ends_at = payload.get("ends_at")
+    try:
+        starts = datetime.fromisoformat(starts_at)
+        ends = datetime.fromisoformat(ends_at)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Enter valid event start and end dates and times.") from error
+    if starts.tzinfo != ends.tzinfo or ends <= starts:
+        raise ValueError("The event end must be after its start.")
+    return {
+        "title": title,
+        "description": description.strip(),
+        "starts_at": starts.isoformat(),
+        "ends_at": ends.isoformat(),
+        "location": location.strip(),
+    }
+
+
+def list_club_events(user_id, club_id):
+    require_club_member(user_id, club_id)
+    with get_connection(CLUBS_DB_PATH) as connection:
+        events = connection.execute(
+            """
+            SELECT id, title, description, starts_at, ends_at, location, created_at
+            FROM club_events WHERE club_id = ?
+            ORDER BY starts_at, id
+            """,
+            (club_id,),
+        ).fetchall()
+    return [dict(event) for event in events]
+
+
+def create_club_event(user_id, club_id, payload):
+    require_club_manager(user_id, club_id)
+    event = validate_club_event(payload)
+    with get_connection(CLUBS_DB_PATH) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO club_events (
+                club_id, title, description, starts_at, ends_at, location, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                club_id,
+                event["title"],
+                event["description"],
+                event["starts_at"],
+                event["ends_at"],
+                event["location"],
+                user_id,
+            ),
+        )
+        event["id"] = cursor.lastrowid
+    return event
+
+
+def update_club_event(user_id, club_id, event_id, payload):
+    require_club_manager(user_id, club_id)
+    event = validate_club_event(payload)
+    with get_connection(CLUBS_DB_PATH) as connection:
+        result = connection.execute(
+            """
+            UPDATE club_events
+            SET title = ?, description = ?, starts_at = ?, ends_at = ?, location = ?
+            WHERE id = ? AND club_id = ?
+            """,
+            (
+                event["title"],
+                event["description"],
+                event["starts_at"],
+                event["ends_at"],
+                event["location"],
+                event_id,
+                club_id,
+            ),
+        )
+        if result.rowcount == 0:
+            raise LookupError("That club event was not found.")
+    event["id"] = event_id
+    return event
+
+
+def delete_club_event(user_id, club_id, event_id):
+    require_club_manager(user_id, club_id)
+    with get_connection(CLUBS_DB_PATH) as connection:
+        result = connection.execute(
+            "DELETE FROM club_events WHERE id = ? AND club_id = ?",
+            (event_id, club_id),
+        )
+        if result.rowcount == 0:
+            raise LookupError("That club event was not found.")
+
+
+def list_personal_events(user_id):
+    with get_connection(CLUBS_DB_PATH) as connection:
+        events = connection.execute(
+            """
+            SELECT id, title, description, starts_at, ends_at, location, created_at
+            FROM personal_events WHERE owner_id = ?
+            ORDER BY starts_at, id
+            """,
+            (user_id,),
+        ).fetchall()
+    return [dict(event) for event in events]
+
+
+def create_personal_event(user_id, payload):
+    event = validate_club_event(payload)
+    with get_connection(CLUBS_DB_PATH) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO personal_events (
+                owner_id, title, description, starts_at, ends_at, location
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                event["title"],
+                event["description"],
+                event["starts_at"],
+                event["ends_at"],
+                event["location"],
+            ),
+        )
+        event["id"] = cursor.lastrowid
+    return event
+
+
+def update_personal_event(user_id, event_id, payload):
+    event = validate_club_event(payload)
+    with get_connection(CLUBS_DB_PATH) as connection:
+        result = connection.execute(
+            """
+            UPDATE personal_events
+            SET title = ?, description = ?, starts_at = ?, ends_at = ?, location = ?
+            WHERE id = ? AND owner_id = ?
+            """,
+            (
+                event["title"],
+                event["description"],
+                event["starts_at"],
+                event["ends_at"],
+                event["location"],
+                event_id,
+                user_id,
+            ),
+        )
+        if result.rowcount == 0:
+            raise LookupError("That personal event was not found.")
+    event["id"] = event_id
+    return event
+
+
+def delete_personal_event(user_id, event_id):
+    with get_connection(CLUBS_DB_PATH) as connection:
+        result = connection.execute(
+            "DELETE FROM personal_events WHERE id = ? AND owner_id = ?",
+            (event_id, user_id),
+        )
+        if result.rowcount == 0:
+            raise LookupError("That personal event was not found.")
+
+
+def validate_lesson_plan_file(filename, contents):
+    if not isinstance(filename, str) or not isinstance(contents, bytes):
+        raise ValueError("Choose a PDF, Word, or PowerPoint lesson plan.")
+    filename = filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    extension = Path(filename).suffix.lower()
+    if not filename or len(filename) > 255 or extension not in (".pdf", ".docx", ".pptx"):
+        raise ValueError("Lesson plans must be PDF, DOCX, or PPTX files.")
+    if not contents or len(contents) > MAX_UPLOAD_BYTES:
+        raise ValueError("Lesson plans must be between 1 byte and 10 MB.")
+
+    media_types = {
+        ".pdf": ("application/pdf", b"%PDF-"),
+        ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", None),
+        ".pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", None),
+    }
+    media_type, signature = media_types[extension]
+    if signature and not contents.startswith(signature):
+        raise ValueError("The uploaded file does not match its file type.")
+    if extension in (".docx", ".pptx"):
+        expected_entry = (
+            "word/document.xml" if extension == ".docx" else "ppt/presentation.xml"
+        )
+        try:
+            with zipfile.ZipFile(io.BytesIO(contents)) as archive:
+                valid_document = expected_entry in archive.namelist()
+        except zipfile.BadZipFile as error:
+            raise ValueError("The uploaded office document is not valid.") from error
+        if not valid_document:
+            raise ValueError("The uploaded file does not match its file type.")
+    return filename, media_type
+
+
+def create_lesson_plan(user_id, club_id, title, description, filename, contents):
+    require_club_manager(user_id, club_id)
+    if not isinstance(title, str):
+        raise ValueError("Enter a lesson plan title between 2 and 120 characters.")
+    title = " ".join(title.split())
+    if not 2 <= len(title) <= 120:
+        raise ValueError("Enter a lesson plan title between 2 and 120 characters.")
+    if not isinstance(description, str) or len(description) > 2000:
+        raise ValueError("Lesson plan details must be 2,000 characters or fewer.")
+    filename, media_type = validate_lesson_plan_file(filename, contents)
+    storage_key = f"{uuid.uuid4().hex}{Path(filename).suffix.lower()}"
+    LESSON_PLAN_DIR.mkdir(parents=True, exist_ok=True)
+    file_path = LESSON_PLAN_DIR / storage_key
+    file_path.write_bytes(contents)
+    try:
+        with get_connection(LESSON_PLANS_DB_PATH) as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO lesson_plans (
+                    club_id, title, description, original_filename, storage_key,
+                    media_type, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    club_id,
+                    title,
+                    description.strip(),
+                    filename,
+                    storage_key,
+                    media_type,
+                    user_id,
+                ),
+            )
+            plan_id = cursor.lastrowid
+            created_at = connection.execute(
+                "SELECT created_at FROM lesson_plans WHERE id = ?", (plan_id,)
+            ).fetchone()["created_at"]
+    except sqlite3.Error:
+        file_path.unlink(missing_ok=True)
+        raise
+    return {
+        "id": plan_id,
+        "title": title,
+        "description": description.strip(),
+        "original_filename": filename,
+        "created_at": created_at,
+    }
+
+
+def list_lesson_plans(user_id, club_id):
+    access = require_club_member(user_id, club_id)
+    if not access["can_manage"] and not access["can_view_plans"]:
+        raise PermissionError("Your club instructor has not shared any plans with you.")
+    with get_connection(LESSON_PLANS_DB_PATH) as connection:
+        plans = connection.execute(
+            """
+            SELECT id, title, description, original_filename, media_type, created_at
+            FROM lesson_plans WHERE club_id = ?
+            ORDER BY created_at DESC, id DESC
+            """,
+            (club_id,),
+        ).fetchall()
+    return [dict(plan) for plan in plans]
+
+
+def get_lesson_plan_download(user_id, plan_id):
+    with get_connection(LESSON_PLANS_DB_PATH) as connection:
+        plan = connection.execute(
+            "SELECT * FROM lesson_plans WHERE id = ?", (plan_id,)
+        ).fetchone()
+    if plan is None:
+        raise LookupError("That lesson plan was not found.")
+    access = require_club_member(user_id, plan["club_id"])
+    if not access["can_manage"] and not access["can_view_plans"]:
+        raise PermissionError("Your club instructor has not shared this lesson plan.")
+    if not re.fullmatch(r"[a-f0-9]{32}\.(pdf|docx|pptx)", plan["storage_key"]):
+        raise OSError("The stored lesson plan has an invalid file name.")
+    file_path = (LESSON_PLAN_DIR / plan["storage_key"]).resolve()
+    if file_path.parent != LESSON_PLAN_DIR.resolve():
+        raise OSError("The stored lesson plan path is invalid.")
+    return dict(plan), file_path.read_bytes()
 
 
 class KarateClubHandler(BaseHTTPRequestHandler):
@@ -682,6 +1362,55 @@ class KarateClubHandler(BaseHTTPRequestHandler):
             raise ValueError("Request body must be a JSON object.")
         return payload
 
+    def read_multipart(self):
+        content_type = self.headers.get("Content-Type", "")
+        content_type_message = BytesParser(policy=policy.default).parsebytes(
+            f"Content-Type: {content_type}\r\n\r\n".encode("ascii", errors="strict")
+        )
+        if content_type_message.get_content_type() != "multipart/form-data":
+            raise ValueError("Content-Type must be multipart/form-data.")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError as error:
+            raise ValueError("Invalid request length.") from error
+        if length <= 0:
+            raise ValueError("A lesson plan upload is required.")
+        if length > MAX_UPLOAD_BYTES + 65_536:
+            raise OverflowError("Lesson plans must be 10 MB or smaller.")
+        body = self.rfile.read(length)
+        message = BytesParser(policy=policy.default).parsebytes(
+            f"MIME-Version: 1.0\r\nContent-Type: {content_type}\r\n\r\n".encode(
+                "ascii", errors="strict"
+            )
+            + body
+        )
+        if not message.is_multipart():
+            raise ValueError("The upload form is invalid.")
+        fields = {}
+        uploaded_file = None
+        for part in message.iter_parts():
+            if part.get_content_disposition() != "form-data":
+                continue
+            name = part.get_param("name", header="content-disposition")
+            if name not in ("title", "description", "file"):
+                raise ValueError("The upload form contains an unexpected field.")
+            contents = part.get_payload(decode=True) or b""
+            filename = part.get_filename()
+            if filename is not None:
+                if name != "file" or uploaded_file is not None:
+                    raise ValueError("Upload one lesson plan file at a time.")
+                uploaded_file = (filename, contents)
+            else:
+                if name in fields:
+                    raise ValueError("The upload form contains duplicate fields.")
+                try:
+                    fields[name] = contents.decode(part.get_content_charset() or "utf-8")
+                except UnicodeDecodeError as error:
+                    raise ValueError("The upload form must use UTF-8 text.") from error
+        if uploaded_file is None:
+            raise ValueError("Choose a PDF, Word, or PowerPoint lesson plan.")
+        return fields, uploaded_file
+
     def serve_static(self, filename):
         requested = (STATIC_DIR / filename).resolve()
         if STATIC_DIR.resolve() not in requested.parents or not requested.is_file():
@@ -707,11 +1436,45 @@ class KarateClubHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_lesson_plan(self, plan, contents):
+        fallback_name = re.sub(
+            r"[^A-Za-z0-9._-]", "_", plan["original_filename"]
+        ) or "lesson-plan"
+        disposition = (
+            f'attachment; filename="{fallback_name}"; '
+            f"filename*=UTF-8''{quote(plan['original_filename'])}"
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", plan["media_type"])
+        self.send_header("Content-Length", str(len(contents)))
+        self.send_header("Content-Disposition", disposition)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(contents)
+
+    def send_club_feature_error(self, error, operation):
+        if isinstance(error, LookupError):
+            self.send_json(404, {"error": str(error)})
+        elif isinstance(error, PermissionError):
+            self.send_json(403, {"error": str(error)})
+        elif isinstance(error, ValueError):
+            self.send_json(400, {"error": str(error)})
+        elif isinstance(error, sqlite3.Error):
+            self.log_error("Database error while %s", operation)
+            self.send_json(500, {"error": "Could not complete the club request."})
+        elif isinstance(error, OSError):
+            self.log_error("File error while %s: %s", operation, error)
+            self.send_json(500, {"error": "Could not read or save the lesson plan."})
+
     def do_GET(self):
         path = urlparse(self.path).path
         pages = {
             "/": ("home.html", "authenticated"),
             "/club": ("home.html", "authenticated"),
+            "/members": ("home.html", "authenticated"),
+            "/calendar": ("home.html", "authenticated"),
+            "/lesson-plans": ("home.html", "authenticated"),
             "/training": ("home.html", "authenticated"),
             "/kata": ("home.html", "authenticated"),
             "/techniques": ("home.html", "authenticated"),
@@ -820,6 +1583,80 @@ class KarateClubHandler(BaseHTTPRequestHandler):
                 self.log_error("Database error while loading student clubs")
                 self.send_json(500, {"error": "Could not load club information."})
             return
+        if path == "/api/my-clubs":
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                self.send_json(200, {"clubs": list_student_clubs(user["id"])})
+            except sqlite3.Error:
+                self.log_error("Database error while loading club memberships")
+                self.send_json(500, {"error": "Could not load club information."})
+            return
+        if path == "/api/personal-events":
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                self.send_json(200, {"events": list_personal_events(user["id"])})
+            except sqlite3.Error:
+                self.log_error("Database error while loading personal calendar events")
+                self.send_json(500, {"error": "Could not load your personal events."})
+            return
+        parts = path.strip("/").split("/")
+        if len(parts) == 4 and parts[:2] == ["api", "clubs"]:
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                club_id = int(parts[2])
+            except ValueError:
+                self.send_json(404, {"error": "Not found"})
+                return
+            try:
+                if parts[3] == "events":
+                    self.send_json(
+                        200, {"events": list_club_events(user["id"], club_id)}
+                    )
+                elif parts[3] == "lesson-plans":
+                    self.send_json(
+                        200, {"plans": list_lesson_plans(user["id"], club_id)}
+                    )
+                elif parts[3] == "members":
+                    require_club_manager(user["id"], club_id)
+                    self.send_json(
+                        200,
+                        {
+                            "members": get_club_members(club_id),
+                            "grades": get_karate_grades(),
+                        },
+                    )
+                else:
+                    self.send_json(404, {"error": "Not found"})
+            except (LookupError, PermissionError, sqlite3.Error, OSError) as error:
+                self.send_club_feature_error(error, "loading club information")
+            return
+        if (
+            len(parts) == 4
+            and parts[:2] == ["api", "lesson-plans"]
+            and parts[3] == "download"
+        ):
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                plan_id = int(parts[2])
+                plan, contents = get_lesson_plan_download(user["id"], plan_id)
+                self.send_lesson_plan(plan, contents)
+            except ValueError as error:
+                self.send_club_feature_error(error, "loading a lesson plan")
+            except (LookupError, PermissionError, sqlite3.Error, OSError) as error:
+                self.send_club_feature_error(error, "loading a lesson plan")
+            return
         self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):
@@ -860,6 +1697,23 @@ class KarateClubHandler(BaseHTTPRequestHandler):
             else:
                 self.send_json(200, {"user": switched_user})
             return
+        if path == "/api/personal-events":
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                payload = self.read_json()
+                event = create_personal_event(user["id"], payload)
+                self.send_json(201, {"event": event})
+            except OverflowError as error:
+                self.send_json(413, {"error": str(error)})
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+            except sqlite3.Error:
+                self.log_error("Database error while creating personal calendar event")
+                self.send_json(500, {"error": "Could not save your personal event."})
+            return
         if path == "/api/student/profile":
             user = self.require_role("student")
             if user is None:
@@ -899,6 +1753,65 @@ class KarateClubHandler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": "Could not save your notification preference."})
                 return
             self.send_json(200, {"profile": profile})
+            return
+        parts = path.strip("/").split("/")
+        if (
+            len(parts) == 4
+            and parts[:2] == ["api", "clubs"]
+            and parts[3] in ("events", "lesson-plans")
+        ) or (
+            len(parts) == 5
+            and parts[:2] == ["api", "clubs"]
+            and parts[3] == "members"
+        ):
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                club_id = int(parts[2])
+                target_id = int(parts[4]) if len(parts) == 5 else None
+            except ValueError:
+                self.send_json(404, {"error": "Not found"})
+                return
+            try:
+                if parts[3] == "lesson-plans":
+                    fields, (filename, contents) = self.read_multipart()
+                    result = create_lesson_plan(
+                        user["id"],
+                        club_id,
+                        fields.get("title", ""),
+                        fields.get("description", ""),
+                        filename,
+                        contents,
+                    )
+                    self.send_json(201, {"plan": result})
+                    return
+                payload = self.read_json()
+            except OverflowError as error:
+                self.send_json(413, {"error": str(error)})
+                return
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+                return
+            except (LookupError, PermissionError, sqlite3.Error, OSError) as error:
+                self.send_club_feature_error(error, "saving a lesson plan")
+                return
+            try:
+                if parts[3] == "events":
+                    result = create_club_event(user["id"], club_id, payload)
+                    self.send_json(201, {"event": result})
+                else:
+                    result = update_club_member_permissions(
+                        user["id"],
+                        club_id,
+                        target_id,
+                        payload.get("club_role"),
+                        payload.get("grade"),
+                    )
+                    self.send_json(200, {"member": result})
+            except (LookupError, PermissionError, ValueError, sqlite3.Error, OSError) as error:
+                self.send_club_feature_error(error, "updating club content")
             return
         if path in ("/api/instructor/club", "/api/student/clubs/join"):
             role = "instructor" if path == "/api/instructor/club" else "student"
@@ -957,9 +1870,6 @@ class KarateClubHandler(BaseHTTPRequestHandler):
         try:
             if registering:
                 user = create_user(username, password, role)
-                if role == "instructor" and payload.get("also_student") is True:
-                    add_user_role(user["id"], "student")
-                    user["roles"] = get_user_roles(user["id"])
             else:
                 user = authenticate_user(username, password, role)
                 if user is None:
@@ -985,6 +1895,104 @@ class KarateClubHandler(BaseHTTPRequestHandler):
                 f"Path=/; Max-Age={SESSION_LIFETIME}"
             ),
         )
+
+    def do_PUT(self):
+        parts = urlparse(self.path).path.strip("/").split("/")
+        if len(parts) == 3 and parts[:2] == ["api", "personal-events"]:
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                event_id = int(parts[2])
+            except ValueError:
+                self.send_json(404, {"error": "Not found"})
+                return
+            try:
+                payload = self.read_json()
+            except OverflowError as error:
+                self.send_json(413, {"error": str(error)})
+                return
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+                return
+            try:
+                event = update_personal_event(user["id"], event_id, payload)
+                self.send_json(200, {"event": event})
+            except (LookupError, ValueError, sqlite3.Error) as error:
+                self.send_club_feature_error(error, "updating a personal event")
+            return
+        if (
+            len(parts) != 5
+            or parts[:2] != ["api", "clubs"]
+            or parts[3] != "events"
+        ):
+            self.send_json(404, {"error": "Not found"})
+            return
+        user = self.request_user()
+        if user is None:
+            self.send_json(401, {"error": "Please sign in."})
+            return
+        try:
+            club_id = int(parts[2])
+            event_id = int(parts[4])
+        except ValueError:
+            self.send_json(404, {"error": "Not found"})
+            return
+        try:
+            payload = self.read_json()
+        except OverflowError as error:
+            self.send_json(413, {"error": str(error)})
+            return
+        except ValueError as error:
+            self.send_json(400, {"error": str(error)})
+            return
+        try:
+            event = update_club_event(user["id"], club_id, event_id, payload)
+            self.send_json(200, {"event": event})
+        except (LookupError, PermissionError, ValueError, sqlite3.Error) as error:
+            self.send_club_feature_error(error, "updating a club event")
+
+    def do_DELETE(self):
+        parts = urlparse(self.path).path.strip("/").split("/")
+        if len(parts) == 3 and parts[:2] == ["api", "personal-events"]:
+            user = self.request_user()
+            if user is None:
+                self.send_json(401, {"error": "Please sign in."})
+                return
+            try:
+                event_id = int(parts[2])
+            except ValueError:
+                self.send_json(404, {"error": "Not found"})
+                return
+            try:
+                delete_personal_event(user["id"], event_id)
+                self.send_json(200, {"message": "Personal event deleted."})
+            except (LookupError, sqlite3.Error) as error:
+                self.send_club_feature_error(error, "deleting a personal event")
+            return
+        if (
+            len(parts) != 5
+            or parts[:2] != ["api", "clubs"]
+            or parts[3] != "events"
+        ):
+            self.send_json(404, {"error": "Not found"})
+            return
+        user = self.request_user()
+        if user is None:
+            self.send_json(401, {"error": "Please sign in."})
+            return
+        try:
+            club_id = int(parts[2])
+            event_id = int(parts[4])
+        except ValueError:
+            self.send_json(404, {"error": "Not found"})
+            return
+        try:
+            delete_club_event(user["id"], club_id, event_id)
+            self.send_json(200, {"message": "Event deleted."})
+        except (LookupError, PermissionError, sqlite3.Error) as error:
+            self.send_club_feature_error(error, "deleting a club event")
 
     def log_message(self, format_string, *args):
         print(f"{self.address_string()} - {format_string % args}")

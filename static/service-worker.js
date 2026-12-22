@@ -1,4 +1,4 @@
-const CACHE_NAME = 'karate-club-shell-v10';
+const CACHE_NAME = 'karate-club-shell-v16';
 const APP_SHELL = [
   '/student/login',
   '/student/register',
@@ -32,7 +32,22 @@ self.addEventListener('fetch', (event) => {
 
   if (requestUrl.pathname.startsWith('/static/')) {
     event.respondWith(
-      caches.match(event.request).then((cached) => cached || fetch(event.request)),
+      fetch(event.request)
+        .then((response) => {
+          if (response.ok) {
+            event.waitUntil(
+              caches.open(CACHE_NAME)
+                .then((cache) => cache.put(event.request, response.clone()))
+                .catch((error) => console.error('Could not update cached asset.', error)),
+            );
+          }
+          return response;
+        })
+        .catch(async (error) => {
+          const cached = await caches.match(event.request);
+          if (cached) return cached;
+          throw error;
+        }),
     );
     return;
   }
